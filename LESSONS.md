@@ -88,3 +88,10 @@
 **Mistake:** Checking ancestors beyond the fixture home treated disposable copies under `obj` as part of the TAXIS checkout.
 **Correct approach:** Stop fixture-only checkout discovery at the configured fixture boundary and keep ancestor checks in production.
 **Applies to:** Linked-copy updates
+
+## 2026-12-20 — Unlinked skills with unknown origins
+
+**Context:** Grouping skill copies by how they are managed.
+**Mistake:** Treating every copy with `Classified: false` as unresolved would hide ordinary unlinked copies.
+**Correct approach:** Use the installation and link records. A copy recorded as `Unknown origin` may still be eligible for linking.
+**Applies to:** Overview and Upstream

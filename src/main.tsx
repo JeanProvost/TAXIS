@@ -49,6 +49,7 @@ function App({ session, suggestions, initial }: Awaited<ReturnType<typeof openSe
   const [error, setError] = useState<string>();
   const [scope, setScope] = useState<UpstreamReport>();
   const [report, setReport] = useState<UpstreamReport>();
+  const [upstreamFailure, setUpstreamFailure] = useState<string>();
   const [controller, setController] = useState<AbortController>();
   const [outcomes, setOutcomes] = useState<Workspace["history"]>([]);
   async function apply(approval: Approval) {
@@ -64,6 +65,7 @@ function App({ session, suggestions, initial }: Awaited<ReturnType<typeof openSe
     } finally {
       setScope(undefined);
       setReport(undefined);
+      setUpstreamFailure(undefined);
       setBusy(false);
       window.scrollTo(0, 0);
     }
@@ -73,6 +75,7 @@ function App({ session, suggestions, initial }: Awaited<ReturnType<typeof openSe
     setController(operation);
     setBusy(true);
     setError(undefined);
+    setUpstreamFailure(undefined);
     try {
       const result = await checkUpstream(session, selected, operation.signal);
       if (selected.length) {
@@ -83,7 +86,7 @@ function App({ session, suggestions, initial }: Awaited<ReturnType<typeof openSe
         setReport(undefined);
       }
     } catch (problem) {
-      setError(operation.signal.aborted ? "Upstream check canceled." :
+      setUpstreamFailure(operation.signal.aborted ? "Upstream check canceled." :
         problem instanceof Error ? problem.message : "Upstream check failed");
     } finally {
       setController(undefined);
@@ -103,6 +106,7 @@ function App({ session, suggestions, initial }: Awaited<ReturnType<typeof openSe
       if (action.path === "scan" || action.path === "sources" || action.path === "forget" || action.path === "edit/save") {
         setScope(undefined);
         setReport(undefined);
+        setUpstreamFailure(undefined);
       }
       return updated;
     } catch (problem) {
@@ -115,10 +119,11 @@ function App({ session, suggestions, initial }: Awaited<ReturnType<typeof openSe
       setBusy(false);
     }
   }
-  return <Dashboard {...{ workspace, suggestions, busy, error, run, upstream, scope, report, controller, session, apply, outcomes }}
+  return <Dashboard {...{ workspace, suggestions, busy, error, run, upstream, scope, report, upstreamFailure, controller, session, apply, outcomes }}
     dismiss={() => setOutcomes([])} />;
 }
 
+root.render(<main><p role="status">Loading workspace…</p></main>);
 openSession().then(async session => {
   if (location.search === "?preview") {
     root.render(<div className="preview"><Preview {...await loadPreview(session.session)} /></div>);
