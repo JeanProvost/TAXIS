@@ -1,0 +1,22 @@
+.rules { margin: 20px 0 28px; }
+.ruleHead { display: flex; justify-content: space-between; align-items: center; gap: 16px; }
+.rules h2, .projects h2 { margin: 6px 0 12px; }
+.targets { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; margin-top: 20px; }
+.targets > div { background: var(--canvas); padding: 16px; border-radius: var(--radius); }
+.targets span { display: inline-block; margin: 6px 0 6px 14px; }
+.targets p, .layer p { margin: 8px 0 0; }
+.matched { color: var(--success); }
+.projects form { display: grid; grid-template-columns: 2fr 1fr 1.3fr auto; align-items: end; gap: 16px; }
+.projects form label { min-width: 0; margin: 0; }
+.projects form button { min-height: 42px; }
+.projects section { margin-bottom: 20px; overflow-wrap: anywhere; }
+.projects summary { cursor: pointer; color: var(--accent); }
+.projects details { padding-top: 12px; border-top: 1px solid var(--line); margin-top: 12px; }
+.projects pre { white-space: pre-wrap; font: var(--small)/1.6 var(--mono); background: var(--canvas); padding: 16px; }
+.layer { border-left: 2px solid var(--line); padding: 12px 16px; margin-left: 5px; position: relative; }
+.layer::before { position: absolute; content: ""; left: -5px; top: 18px; background: var(--accent); width: 8px; height: 8px; border-radius: 50%; }
+.layer code, .projects details code { margin: 4px 0 8px; }
+@media (max-width: 1000px) {
+  .projects form, .targets { grid-template-columns: 1fr; }
+  .ruleHead { display: block; }
+}

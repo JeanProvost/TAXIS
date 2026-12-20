@@ -1,0 +1,20 @@
+.reviewChange { margin-top: 18px; }
+dialog.approval {
+  width: min(900px, 90vw);
+  max-height: 86vh;
+  padding: 24px;
+  border-radius: var(--radius);
+  border: 1px solid var(--line);
+  background: var(--panel);
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+.approval::backdrop { background: color-mix(in srgb, var(--canvas) 78%, transparent); }
+.approval pre { max-height: 36vh; overflow: auto; padding: 16px; font: var(--small)/1.6 var(--mono); white-space: pre-wrap; background: var(--canvas); }
+.upstream dialog.approval pre span { display: inline; padding: 0; }
+.approval h3, .approval p { margin: 16px 0; }
+.approval code { margin: 6px 0; }
+.approval .ruleHead { padding-bottom: 14px; }
+.outcomes { margin-bottom: 20px; }
+.outcomes button { float: right; }
+.outcomes div + div, .outcomes p { margin-top: 12px; }

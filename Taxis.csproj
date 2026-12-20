@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+  <ItemGroup>
+    <None Update="scripts/upstream.py" TargetPath="upstream.py" CopyToOutputDirectory="PreserveNewest" />
+    <Content Update="wwwroot/dist/**/*" CopyToOutputDirectory="PreserveNewest" />
+    <Content Remove="package.json;package-lock.json;tsconfig.json" />
+  </ItemGroup>
+</Project>

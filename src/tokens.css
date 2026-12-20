@@ -1,0 +1,26 @@
+:root {
+  color-scheme: dark;
+  --canvas: #0b1016;
+  --panel: #111a24;
+  --rail: #10171f;
+  --on-accent: #0b2027;
+  --large: 1.5rem;
+  --label: 0.75rem;
+  --selected: #142a35;
+  --line: #293744;
+  --text: #edf3fa;
+  --secondary: #abbaca;
+  --muted: #90a2b5;
+  --accent: #6de1e7;
+  --warning: #f4bd72;
+  --failure: #ff989a;
+  --success: #80dcbb;
+  --sans: "Segoe UI Variable", "Segoe UI", system-ui, sans-serif;
+  --mono: Consolas, monospace;
+  --small: 0.8125rem;
+  --body: 0.9375rem;
+  --heading: 1.125rem;
+  --title: 2rem;
+  --unit: 8px;
+  --radius: 8px;
+}

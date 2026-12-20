@@ -1,0 +1,7 @@
+bin/
+obj/
+node_modules/
+wwwroot/dist/
+__pycache__/
+handoffs/
+*[Hh][Aa][Nn][Dd][Oo][Ff][Ff]*.[Mm][Dd]

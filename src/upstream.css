@@ -1,0 +1,27 @@
+.upstream small, .upstream code { margin-block: 6px; }
+.upstream h3, .upstream details { margin-top: 16px; }
+.upstream summary { cursor: pointer; color: var(--secondary); }
+.upstream summary b { color: var(--text); }
+.checkout { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 18px; overflow-wrap: anywhere; }
+.checkout article { margin-top: 16px; border-top: 1px solid var(--line); padding-top: 8px; }
+.checkout pre { overflow: auto; font: var(--small)/1.6 var(--mono); }
+.flag, .excerpt { display: block; text-align: left; overflow-wrap: anywhere; margin-top: 10px; width: 100%; }
+.flag { padding: 10px 14px; background: var(--canvas); border-radius: var(--radius); }
+.flag b { color: var(--warning); }
+.flag:disabled { opacity: 1; }
+.flag small { margin-bottom: 0; }
+.upstream dialog:not(.approval) { background: var(--canvas); color: var(--text); border: 1px solid var(--line); border-radius: var(--radius); width: min(1200px, 92vw); max-height: 85vh; padding: 0; }
+.upstream dialog::backdrop { background: color-mix(in srgb, var(--canvas) 78%, transparent); }
+.upstream dialog header { position: sticky; top: 0; background: var(--panel); justify-content: space-between; }
+.upstream dialog pre span { display: block; min-width: max-content; padding-right: 18px; }
+.upstream dialog i { display: inline-block; min-width: 6ch; padding-right: 16px; text-align: right; color: var(--muted); }
+.reviewFiles { padding: 18px; }
+.approval .reviewFiles { padding: 0; }
+.pager { display: flex; align-items: center; gap: 16px; margin: 14px 0; }
+.pager span { color: var(--secondary); }
+.upstream .reviewFiles pre { max-height: 52vh; overflow: auto; margin: 0; padding: 12px; font: var(--small)/1.6 var(--mono); white-space: pre; background: var(--canvas); }
+.upstream .reviewFiles pre span { display: block; min-width: max-content; padding-right: 18px; }
+.addition { color: var(--success); }
+.deletion { color: var(--failure); }
+mark { background: var(--warning); color: var(--canvas); }
+@media(max-width:1199px) { .upstream .columns > div { margin-top: 24px; } }

@@ -1,0 +1,19 @@
+{
+  "name": "taxis",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "vite build --outDir wwwroot/dist --emptyOutDir",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.4"
+  }
+}

@@ -1,0 +1,10 @@
+.evidence { margin-bottom: 20px; }
+.evidence details { margin-top: 12px; }
+.evidence details details { margin-left: 16px; }
+.evidence summary { cursor: pointer; color: var(--secondary); overflow-wrap: anywhere; }
+.evidence summary b { color: var(--text); }
+.evidence p { margin: 8px 0; }
+.evidence small { margin: 12px 0 4px; text-transform: none; }
+.evidence .fieldValue { max-height: 24vh; overflow: auto; padding: 10px 14px; background: var(--canvas); border-radius: var(--radius); white-space: pre-wrap; }
+.evidence p.addition { color: var(--success); }
+.evidence p.deletion { color: var(--failure); }
