@@ -64,7 +64,7 @@ export function ApprovalDialog({ session, item, viewed, busy, apply }: Props) {
   }
   return <>
     <button className="primary reviewChange" disabled={busy || loading} onClick={open}>
-      {loading ? "Preparing preview…" : item ? "Review update" : "Preview installation"}
+      {loading ? "Preparing preview…" : item ? "Review changes" : "Preview installation"}
     </button>
     {error && <p role="alert">{error}</p>}
     <dialog className="approval" ref={dialog} aria-label="Confirm changes" onClose={() => { setPreview(undefined); setPosition(undefined); }}>
@@ -109,7 +109,7 @@ export function ApprovalDialog({ session, item, viewed, busy, apply }: Props) {
           if (!approval) return;
           dialog.current?.close();
           apply({ action: item ? "update" : "rules/install", approval, flagsAcknowledged: acknowledged });
-        }}>{item ? "Apply update" : "Install rules"}</button>
+        }}>{item ? "Pull & update" : "Install rules"}</button>
     </dialog>
   </>;
 }

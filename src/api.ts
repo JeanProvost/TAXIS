@@ -88,7 +88,11 @@ export type Origin = {
 
 export type Tracked = {
   classified: boolean;
+  localOnly?: boolean;
+  linkedCheck?: { attempt: string; success: string | null; issue: string | null; commit: string | null;
+    status: string | null; blocked: string | null; changed: number; localChanges: string[] | null } | null;
   mapping?: Origin | null;
+  origin?: Origin | null;
   link?: { repository: string; relativePath: string } | null;
   compared?: { attempt: string; issue: string | null; success: string | null; commit: string | null;
     outcome: string | null; hash: string | null; changed: number; files: string[] | null } | null;
@@ -129,7 +133,8 @@ export type ScanResult = {
 
 export type Workspace = {
   sources: Coverage[];
-  history: { scan: ScanResult | null; time: string; path: string; action: string; hash: string | null }[];
+  history: { scan: ScanResult | null; time: string; path: string; action: string; hash: string | null;
+    linkedBackup?: { id: string } | null }[];
   saveSnapshots: boolean;
 };
 
@@ -156,13 +161,23 @@ export type RulePreview = {
   targets: { agent: string; path: string; before: string; after: string; from: string; to: string; overridePresent: boolean }[];
 };
 export type Approval = {
-  action: "rules/install" | "update";
+  action: "rules/install" | "update" | "linked/apply";
   approval: string;
   flagsAcknowledged: boolean;
 };
 export const previewRules = (token: string) => request<RulePreview>("rules/preview", token, "POST");
 export const applyChange = (token: string, { action, ...approval }: Approval) =>
   request<{ workspace: Workspace; outcomes: Workspace["history"] }>(action, token, "POST", { ...approval, confirmed: true });
+export type LinkedTarget = { path: string } | { backup: string };
+export type LinkedPreview = {
+  approval: string | null; path: string; link: { repository: string; relativePath: string };
+  commit: string; tree: string; restore: boolean; replacement: boolean; blocked: string | null;
+  outsideReferences: string[];
+  files: { path: string; patch: string | null; before: string | null; after: string | null;
+    beforeSize: number | null; afterSize: number | null }[];
+};
+export const previewLinked = (token: string, target: LinkedTarget) =>
+  request<LinkedPreview>("linked/preview", token, "POST", target);
 export type ProjectScope = { project: string; directory: string };
 export type Inspection = {
   layers: { directory: string; agents: boolean; override: boolean; claude: boolean; importLine: number | null;
@@ -196,7 +211,8 @@ export const previewMarkdown = (token: string, revision: string, text: string) =
   request<MarkdownPreview>("edit/preview", token, "POST", { revision, text });
 export type Action = { path: "sources"; sources: Pick<Source, "path" | "kind">[] }
   | { path: "lesson"; scope: ProjectScope; hash: string }
-  | { path: "link"; link: { path: string; repository?: string; relativePath?: string } }
+  | { path: "link"; link: { path: string; repository?: string; relativePath?: string; localOnly?: boolean } }
+  | { path: "linked/check"; paths: string[] }
   | { path: "compare"; selected: { path: string; remote: string }[] }
   | { path: "snapshots"; enabled: boolean }
   | { path: "edit/save"; approval: string }
@@ -206,6 +222,7 @@ export const update = (token: string, action: Action, signal?: AbortSignal) =>
     "sources" in action ? action.sources :
     "link" in action ? action.link :
     "selected" in action ? action.selected :
+    "paths" in action ? action.paths :
     "enabled" in action ? { enabled: action.enabled } :
     "approval" in action ? { approval: action.approval, confirmed: true } :
     "sourcePath" in action ? { path: action.sourcePath } : undefined, signal);

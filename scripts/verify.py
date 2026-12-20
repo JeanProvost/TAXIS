@@ -9,11 +9,12 @@ from tempfile import TemporaryDirectory
 import time
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 from argparse import ArgumentParser
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 import upstream_fixture
-from upstream import area_of, frontmatter, group_flags, review_gap
+from upstream import area_of, frontmatter, group_flags, local_folder, manifest, review_gap, swap_linked
 
 BASE = ""
 BUILD = Path("bin/Debug/net10.0").resolve()
@@ -48,6 +49,32 @@ def browser(path, screenshot=None, width=1440):
 
 
 class ReviewTests(unittest.TestCase):
+    def test_linked_backup_and_replacement_failure(self):
+        for phase in ("backup", "verification"):
+            with self.subTest(phase=phase), TemporaryDirectory(dir="obj") as temp:
+                home = Path(temp).resolve()
+                folder, transaction = home / "copy", home / "transaction"
+                folder.mkdir()
+                before, after = {"SKILL.md": b"Before\n"}, {"SKILL.md": b"After\n"}
+                (folder / "SKILL.md").write_bytes(before["SKILL.md"])
+
+                def read(path):
+                    files = local_folder(path)
+                    if phase == "backup" and path.name == "backup" or phase == "verification" and path == folder and files == after:
+                        return {"SKILL.md": b"Failed verification"}
+                    return files
+
+                with patch("upstream.local_folder", side_effect=read):
+                    with self.assertRaises(ValueError):
+                        swap_linked(folder, transaction, before, after, home)
+                if phase == "verification":
+                    # Rollback preserves both sides when the installed bytes cannot be verified.
+                    self.assertEqual(local_folder(transaction / "original"), before)
+                    self.assertEqual(local_folder(folder), after)
+                else:
+                    self.assertEqual(local_folder(folder), before)
+                    self.assertFalse((transaction / "original").exists())
+
     def test_ineligible_revisions(self):
         clean = dict(branch="main", dirty=False, current_sha="local", base="local", ahead=0, behind=1)
         for change, reason in [({"dirty": True}, "local changes"), ({"branch": ""}, "tracking"),
@@ -1092,6 +1119,142 @@ class ResolutionTests(Host):
         self.refused("link", {"path": str(checkout / "tools/kit/skills/build/SKILL.md"),
                               "repository": "https://github.com/sample/other", "relativePath": "."})
         api("forget", self.token, {"path": str(plugins)})
+
+    def test_linked_update_restore_and_stale_review(self):
+        upstream = {"skills/copy/SKILL.md": "Initial\n", "skills/copy/run.py": "print(1)\n",
+                    "skills/sibling/SKILL.md": "Sibling\n"}
+        remote = self.remote("linked-update.git", upstream)
+        root = self.home / "linked-updates"
+        copy = self.skill(root / "copy", **{"run.py": "print(1)\n"})
+        duplicate = self.skill(root / "other/copy", **{"run.py": "print(1)\n"})
+        unrelated = self.skill(root / "third")
+        first = self.track(root)[copy]
+        path = str(copy)
+        link = dict(path=path, repository=str(remote), relativePath="skills/copy")
+        api("link", self.token, link)
+
+        def check():
+            return self.files(api("linked/check", self.token, [path]))[copy]["linkedCheck"]
+
+        def preview():
+            return api("linked/preview", self.token, {"path": path})
+
+        def approve(review):
+            return dict(approval=review["approval"], confirmed=True, flagsAcknowledged=True)
+
+        self.assertEqual(check()["status"], "Matches upstream")
+        script = copy.with_name("run.py")
+        script.write_bytes(b"local\n")
+        self.assertEqual(check()["localChanges"], ["run.py"])
+        script.write_bytes(b"print(1)\n")
+        self.advance(remote, upstream | {"skills/copy/run.py": "print(2)\n"} |
+                     {f"skills/copy/.asset{index}": str(index) for index in range(22)})
+        self.assertEqual(check()["changed"], 23)
+        reviewed = preview()
+        self.assertEqual(len(reviewed["files"]), 23)
+        self.assertEqual(script.read_bytes(), b"print(1)\n")
+        script.write_bytes(b"after preview\n")
+        failed = api("linked/apply", self.token, approve(reviewed))
+        self.assertIn("failed", failed["outcomes"][0]["action"])
+        self.assertEqual(script.read_bytes(), b"after preview\n")
+        self.refused("linked/apply", approve(reviewed))
+        script.write_bytes(b"print(1)\n")
+        self.assertEqual(check()["status"], "Update available")
+        stale = preview()
+        self.advance(remote, upstream | {"skills/copy/run.py": "print(3)\n"})
+        self.assertIn("failed", api("linked/apply", self.token, approve(stale))["outcomes"][0]["action"])
+        check()
+        approved = preview()
+        api("link", self.token, link | {"relativePath": "."})
+        self.refused("linked/apply", approve(approved))
+        self.assertIn("exactly one skill", check()["issue"])
+        api("link", self.token, link)
+        self.assertEqual(check()["status"], "Differences found")
+        reviewed = preview()
+        self.assertTrue(reviewed["replacement"])
+        result = api("linked/apply", self.token, approve(reviewed))
+        backup = result["outcomes"][0]["linkedBackup"]
+        self.assertEqual(script.read_bytes(), b"print(3)\n")
+        self.assertEqual(duplicate.with_name("run.py").read_bytes(), b"print(1)\n")
+        self.assertEqual(unrelated.read_bytes(), b"Initial\n")
+        self.assertFalse((root / "sibling").exists())
+        self.assertEqual(self.files(result["workspace"])[copy]["reviewed"], first["reviewed"])
+        restore = {"backup": backup["id"]}
+        script.write_bytes(b"after update\n")
+        self.assertIsNone(api("linked/preview", self.token, restore)["approval"])
+        script.write_bytes(b"print(3)\n")
+        api("linked/apply", self.token, approve(api("linked/preview", self.token, restore)))
+        self.assertEqual(script.read_bytes(), b"print(1)\n")
+        success = check()["success"]
+        remote.rename(self.home / "linked-offline.git")
+        failed_check = check()
+        self.assertTrue(failed_check["issue"])
+        self.assertEqual(failed_check["success"], success)
+        api("forget", self.token, {"path": str(root)})
+
+    def test_linked_root_replacement(self):
+        remote = self.remote("linked-root.git", {"SKILL.md": "Initial\n", ".data": "Hidden\n"})
+        root = self.home / "linked-root"
+        copy = self.skill(root / "root", **{"local.txt": "Local only\n"})
+        self.track(root)
+        path = str(copy)
+        api("link", self.token, dict(path=path, repository=str(remote), relativePath="."))
+        api("linked/check", self.token, [path])
+        review = api("linked/preview", self.token, {"path": path})
+        self.assertEqual([file["path"] for file in review["files"]], [".data", "local.txt"])
+        self.assertTrue(copy.with_name("local.txt").exists())
+        api("linked/apply", self.token, dict(approval=review["approval"], confirmed=True, flagsAcknowledged=True))
+        self.assertEqual(copy.with_name(".data").read_bytes(), b"Hidden\n")
+        self.assertFalse(copy.with_name("local.txt").exists())
+        api("forget", self.token, {"path": str(root)})
+
+    def test_linked_restart_recovery(self):
+        remote = self.remote("linked-recovery.git", {"SKILL.md": "Updated\n"})
+        root = self.home / "recovery"
+        copy = self.skill(root / "one")
+        self.track(root)
+        path = str(copy)
+        api("link", self.token, dict(path=path, repository=str(remote), relativePath="."))
+        api("linked/check", self.token, [path])
+        review = api("linked/preview", self.token, {"path": path})
+        self.host.terminate()
+        self.host.wait(timeout=5)
+        store = self.home / "TAXIS/workspace.json"
+        data = json.loads(store.read_text(encoding="utf-8"))
+        directory = self.home / (".taxis-linked-" + review["approval"].replace("-", ""))
+        directory.mkdir()
+        before = local_folder(copy.parent)
+        copy.parent.rename(directory / "original")
+        data["PendingLinked"] = dict(Id=review["approval"], Path=path, Link=dict(Repository=str(remote), RelativePath="."),
+                                     Directory=str(directory), Commit=review["commit"], Tree=review["tree"],
+                                     Local=manifest(before), Proposed=manifest({"SKILL.md": b"Updated\n"}),
+                                     PriorBaseline=None, Restore=False)
+        store.write_text(json.dumps(data), encoding="utf-8")
+        self.start()
+        deadline = time.monotonic() + 10
+        while api("workspace", self.token)["pendingLinked"] is not None and time.monotonic() < deadline:
+            time.sleep(0.1)
+        self.assertEqual(copy.read_bytes(), b"Initial\n")
+        self.assertIsNone(api("workspace", self.token)["pendingLinked"])
+        self.assertIn("Application stopped", api("workspace", self.token)["history"][0]["action"])
+        api("forget", self.token, {"path": str(root)})
+
+    def test_linked_protection_and_invalid_tree(self):
+        root = self.home / ".codex/skills"
+        protected = self.skill(root / ".system/safety")
+        regular = self.skill(root / "regular")
+        remote = self.home / "linked-invalid.git"
+        upstream_fixture.git(self.home, "init", "--bare", "--initial-branch=main", str(remote))
+        data = upstream_fixture.revision("Invalid", {"SKILL.md": "New\n", "asset": "../other"})
+        upstream_fixture.git(remote, "fast-import", "--quiet", data=data.replace("100644 inline asset", "120000 inline asset").encode())
+        self.track(root)
+        for skill in (protected, regular):
+            api("link", self.token, dict(path=str(skill), repository=str(remote), relativePath="."))
+        result = self.files(api("linked/check", self.token, [str(protected), str(regular)]))
+        self.assertIn("protected", result[protected]["linkedCheck"]["issue"])
+        self.assertIn("Unsupported Git entry", result[regular]["linkedCheck"]["issue"])
+        self.assertEqual(regular.read_bytes(), b"Initial\n")
+        api("forget", self.token, {"path": str(root)})
 
     def test_manual_links(self):
         remote = self.remote("manual.git", {"kit/copy/SKILL.md": "Initial\n", "kit/copy/notes.txt": "More\n"})

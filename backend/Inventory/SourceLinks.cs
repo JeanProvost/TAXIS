@@ -1,6 +1,6 @@
 namespace Taxis;
 
-internal sealed record LinkRequest(string Path, string? Repository = null, string? RelativePath = null);
+internal sealed record LinkRequest(string Path, string? Repository = null, string? RelativePath = null, bool LocalOnly = false);
 
 internal sealed partial class WorkspaceService
 {
@@ -20,8 +20,18 @@ internal sealed partial class WorkspaceService
             var file = files[index];
             if (file.Origin?.Method == "Git checkout" && file.Origin.State != OriginState.Unknown)
                 throw new ArgumentException("This file belongs to a Git checkout. Its source comes from that checkout.");
-            files[index] = file with { Link = link, Compared = link == file.Link ? file.Compared : null };
-            var entry = new Activity(DateTimeOffset.UtcNow, link is null ? "Source link removed" : "Source linked", file.Seen.Path,
+            if (link != file.Link || request.LocalOnly != file.LocalOnly)
+                linkedApproval = null;
+            files[index] = file with
+            {
+                Link = link,
+                LocalOnly = link is null && request.LocalOnly,
+                Compared = link == file.Link ? file.Compared : null,
+                LinkedBaseline = link == file.Link ? file.LinkedBaseline : null,
+                LinkedCheck = link == file.Link ? file.LinkedCheck : null
+            };
+            var entry = new Activity(DateTimeOffset.UtcNow, link is not null ? "Source linked" :
+                request.LocalOnly ? "Marked local-only" : "Source link removed", file.Seen.Path,
                 link is null ? null : $"{link.Repository} · {link.RelativePath}");
             return store.Save(current with { History = [entry, .. current.History] });
         }

@@ -1,5 +1,7 @@
 """Use the installed skill checker only on explicitly selected local inventory records."""
 import hashlib
+import difflib
+from functools import lru_cache
 import json
 import os
 import posixpath
@@ -8,6 +10,7 @@ from pathlib import Path, PurePosixPath
 import runpy
 import shutil
 import subprocess
+import stat
 import sys
 from tempfile import TemporaryDirectory
 from urllib.parse import urlsplit
@@ -555,6 +558,315 @@ def compare(items, fixture):
     return results
 
 
+LINKED_BYTES = 8_000_000
+LINKED_FILES = 1000
+PARENT_REFERENCE = re.compile(r"(?<![\w./-])(?:\.\./)+[\w.@/-]+")
+
+
+def safe_parts(name):
+    parts = name.split("/")
+    for part in parts:
+        if (not part or part in (".", "..", ".git") or part.lower() == ".git"
+                or part.endswith((" ", ".")) or any(c in '<>:"\\|?*' or ord(c) < 32 for c in part)
+                or re.fullmatch(r"(?i)(CON|PRN|AUX|NUL|CONIN\$|CONOUT\$|COM[0-9¹²³]|LPT[0-9¹²³])", part.split(".")[0])):
+            raise ValueError(f"Unsupported path: {name}")
+    return parts
+
+
+def checked_entry(path):
+    info = path.lstat()
+    if stat.S_ISLNK(info.st_mode) or getattr(info, "st_file_attributes", 0) & 1024:
+        raise ValueError(f"Linked path: {path}")
+    return info
+
+
+@lru_cache(maxsize=1)
+def stream_api():
+    import ctypes
+    from ctypes import wintypes
+
+    class StreamData(ctypes.Structure):
+        _fields_ = [("size", ctypes.c_longlong), ("name", ctypes.c_wchar * 296)]
+
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    find = kernel.FindFirstStreamW
+    find.argtypes = [wintypes.LPCWSTR, ctypes.c_int, ctypes.POINTER(StreamData), wintypes.DWORD]
+    find.restype = wintypes.HANDLE
+    next_stream = kernel.FindNextStreamW
+    next_stream.argtypes = [wintypes.HANDLE, ctypes.POINTER(StreamData)]
+    close = kernel.FindClose
+    close.argtypes = [wintypes.HANDLE]
+    return ctypes, StreamData, find, next_stream, close
+
+
+def check_streams(path):
+    if os.name != "nt":
+        return
+    # A copy of a file's default stream cannot back up alternate streams.
+    ctypes, StreamData, find, next_stream, close = stream_api()
+    data = StreamData()
+    handle = find(str(path), 0, ctypes.byref(data), 0)
+    if handle == ctypes.c_void_p(-1).value:
+        if ctypes.get_last_error() == 38:
+            return
+        raise ValueError(f"Could not verify file streams: {path}")
+    try:
+        if data.name != "::$DATA" or next_stream(handle, ctypes.byref(data)):
+            raise ValueError(f"Alternate data stream at {path}")
+        if ctypes.get_last_error() != 38:
+            raise ValueError(f"Could not verify file streams: {path}")
+    finally:
+        close(handle)
+
+
+def linked_directory(path):
+    for parent in reversed([path, *path.parents]):
+        if not stat.S_ISDIR(checked_entry(parent).st_mode):
+            raise ValueError(f"Expected a directory: {parent}")
+
+
+def check_names(names):
+    aliases = {}
+    for name in names:
+        parts = safe_parts(name)
+        for index in range(1, len(parts) + 1):
+            prefix = "/".join(parts[:index])
+            previous = aliases.setdefault(prefix.casefold(), prefix)
+            if prefix != previous:
+                raise ValueError(f"Case collision: {previous} and {prefix}")
+
+
+def local_folder(folder):
+    linked_directory(folder)
+    files, total = {}, 0
+    for root, dirs, names in os.walk(folder, onerror=raise_walk_error):
+        base = Path(root)
+        check_streams(base)
+        if base != folder and not dirs and not names:
+            raise ValueError(f"Empty local directory needs review outside TAXIS: {base.relative_to(folder)}")
+        for name in dirs + names:
+            path = base / name
+            relative = path.relative_to(folder).as_posix()
+            safe_parts(relative)
+            info = checked_entry(path)
+            if name in dirs:
+                continue
+            if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+                raise ValueError(f"Unsupported local file: {relative}")
+            check_streams(path)
+            if len(files) >= LINKED_FILES or total + info.st_size > LINKED_BYTES:
+                raise ValueError("The local folder exceeds the complete review limit.")
+            with path.open("rb") as stream:
+                content = stream.read(LINKED_BYTES - total + 1)
+            total += len(content)
+            if total > LINKED_BYTES:
+                raise ValueError("The local folder exceeds the complete review limit.")
+            files[relative] = content
+    check_names(files)
+    if "SKILL.md" not in files or any(name.upper().endswith("/SKILL.MD") for name in files):
+        raise ValueError("The installation must contain exactly one skill at its root.")
+    return files
+
+
+def raise_walk_error(error):
+    raise error
+
+
+def linked_remote(item, fixture):
+    url = remote_url(item["repository"], fixture)
+    if not fixture and not re.fullmatch(r"https://github\.com/[\w.-]+/[\w.-]+", url, re.ASCII):
+        raise ValueError("Linked updates require a public GitHub repository.")
+    with TemporaryDirectory() as temp:
+        scratch = Path(temp)
+        git(scratch, "init", "--quiet", "--template=")
+        git(scratch, "fetch", "--quiet", "--depth=1", "--no-tags", "--no-recurse-submodules", url, "HEAD", timeout=60)
+        commit = git(scratch, "rev-parse", "--verify", "FETCH_HEAD^{commit}")
+        relative = item["folder"]
+        if relative != ".":
+            safe_parts(relative)
+        tree = git(scratch, "rev-parse", "--verify", f"{commit}^{{tree}}" if relative == "." else f"{commit}:{relative}")
+        if git(scratch, "cat-file", "-t", tree) != "tree":
+            raise ValueError("The linked path must be a repository folder.")
+        listing = git_bytes(scratch, "ls-tree", "-rlz", tree).decode("utf-8", "strict")
+        entries, total = {}, 0
+        for row in filter(None, listing.split("\0")):
+            header, name = row.split("\t", 1)
+            mode, kind, oid, size = header.split()
+            if kind != "blob" or mode not in ("100644", "100755"):
+                raise ValueError(f"Unsupported Git entry: {name}")
+            total += int(size)
+            if len(entries) >= LINKED_FILES or total > LINKED_BYTES:
+                raise ValueError("The upstream folder exceeds the complete review limit.")
+            entries[name] = (oid, int(size))
+        check_names(entries)
+        if "SKILL.md" not in entries or any(name.upper().endswith("/SKILL.MD") for name in entries):
+            raise ValueError("The linked folder must contain exactly one skill at its root.")
+        batch = subprocess.run(["git", "cat-file", "--batch"], cwd=scratch, capture_output=True, timeout=60,
+                               input="".join(oid + "\n" for oid, _ in entries.values()).encode("ascii"))
+        if batch.returncode:
+            raise ValueError("Could not read the selected tree's files.")
+        files, offset = {}, 0
+        for name, (oid, length) in entries.items():
+            header = f"{oid} blob {length}\n".encode("ascii")
+            if not batch.stdout.startswith(header, offset):
+                raise ValueError(f"Git returned an unexpected blob for {name}.")
+            start = offset + len(header)
+            offset = start + length + 1
+            files[name] = batch.stdout[start:offset - 1]
+        if offset != len(batch.stdout):
+            raise ValueError("Git returned an incomplete tree.")
+        return commit, tree, files
+
+
+def manifest(files):
+    return hashlib.sha256(json.dumps(sorted(file_hashes(files).items())).encode()).hexdigest()
+
+
+def file_hashes(files):
+    return {name: hashlib.sha256(data).hexdigest() for name, data in files.items()}
+
+
+def linked_diff(before, after):
+    changes, budget = [], 0
+    for name in sorted(before.keys() | after.keys()):
+        old, new = before.get(name), after.get(name)
+        if old == new:
+            continue
+        patch = None
+        if b"\0" not in (old or b"") and b"\0" not in (new or b""):
+            try:
+                old_text, new_text = [(data or b"").decode("utf-8") for data in (old, new)]
+                if max(len(old_text), len(new_text)) > 250_000:
+                    raise ValueError(f"Text file exceeds the diff limit: {name}")
+                # Exact byte changes remain visible even if the display normalizes line endings.
+                lines = [re.findall(r"[^\n]*\n|[^\n]+$", text) for text in (old_text, new_text)]
+                patch = "".join(line if line.endswith("\n") else line + "\n\\ No newline at end of file\n"
+                                for line in difflib.unified_diff(*lines, "Installed", "Proposed"))
+                budget += len(patch)
+            except UnicodeDecodeError:
+                pass
+        if budget > 2_000_000:
+            raise ValueError("The complete text diff exceeds the review limit.")
+        changes.append(dict(path=name, patch=patch, before=hashlib.sha256(old).hexdigest() if old is not None else None,
+                            after=hashlib.sha256(new).hexdigest() if new is not None else None,
+                            before_size=len(old) if old is not None else None, after_size=len(new) if new is not None else None))
+    return changes
+
+
+def outside_references(files):
+    return sorted({f"{name} · {match[0]}" for name, data in files.items()
+                   if PurePosixPath(name).suffix.lower() in SCRIPTS | SETTINGS | {".md"}
+                   for match in PARENT_REFERENCE.finditer(data.decode("utf-8", "replace").replace("\\", "/"))
+                   if posixpath.normpath(posixpath.join(posixpath.dirname(name), match[0])).startswith("../")})
+
+
+def no_checkout(folder, fixture):
+    linked_directory(folder.parent)
+    for parent in folder.parents:
+        if fixture and not parent.is_relative_to(Path(fixture)):
+            break
+        if os.path.lexists(parent / ".git"):
+            raise ValueError(f"Installation belongs to a checkout: {parent}")
+
+
+def rollback(folder, transaction, expected, target, fixture):
+    no_checkout(folder, fixture)
+    original, staged = transaction / "original", transaction / "staged"
+    if not os.path.lexists(transaction):
+        return
+    linked_directory(transaction)
+    if not os.path.lexists(original):
+        if os.path.lexists(folder):
+            return
+        raise ValueError("The original is unavailable.")
+    if manifest(local_folder(original)) != expected:
+        raise ValueError("The retained original failed verification.")
+    if os.path.lexists(folder):
+        if manifest(local_folder(folder)) != target or os.path.lexists(staged):
+            raise ValueError("The destination changed after replacement. Both copies have been retained.")
+        folder.rename(staged)
+    original.rename(folder)
+    if manifest(local_folder(folder)) != expected:
+        raise ValueError("Restored files could not be verified.")
+
+
+def swap_linked(folder, transaction, before, after, fixture, remote=None):
+    expected, target = manifest(before), manifest(after)
+    linked_directory(transaction.parent)
+    if folder.stat().st_dev != transaction.parent.stat().st_dev:
+        raise ValueError("Backup storage must be on the installation volume.")
+    transaction.mkdir(mode=0o700)
+    staged, backup, original = (transaction / name for name in ("staged", "backup", "original"))
+    for root, files in ((staged, after), (backup, before)):
+        root.mkdir(mode=0o700)
+        for name, data in files.items():
+            path = root.joinpath(*safe_parts(name))
+            path.parent.mkdir(parents=True, exist_ok=True)
+            with path.open("xb") as stream:
+                stream.write(data)
+                stream.flush()
+                os.fsync(stream.fileno())
+        if local_folder(root) != files:
+            raise ValueError("Backup or staged files failed verification.")
+    no_checkout(folder, fixture)
+    if local_folder(folder) != before:
+        raise ValueError("Installation changed after review.")
+    if remote is not None:
+        url, reviewed = remote
+        with TemporaryDirectory() as temp:
+            current = git(Path(temp), "ls-remote", "--exit-code", remote_url(url, fixture), "HEAD", timeout=30)
+        if current != reviewed + "\tHEAD":
+            raise ValueError("The upstream default branch moved after review.")
+    try:
+        folder.rename(original)
+        if local_folder(original) != before:
+            raise ValueError("The moved original changed during replacement.")
+        staged.rename(folder)
+        if local_folder(folder) != after:
+            raise ValueError("Installed files failed verification.")
+    except (OSError, ValueError):
+        rollback(folder, transaction, expected, target, fixture)
+        raise
+
+
+def linked(item, fixture):
+    folder = Path(item["path"]).parent
+    operation = item["operation"]
+    try:
+        no_checkout(folder, fixture)
+        if operation == "recover":
+            rollback(folder, Path(item["transaction"]), item["local"], item["proposed"], fixture)
+            return {}
+        before = local_folder(folder)
+        if item.get("backup"):
+            after = local_folder(Path(item["backup"]))
+            if manifest(after) != item["backupHash"]:
+                raise ValueError("The verified backup has changed.")
+            commit, tree = item["commit"], item["tree"]
+        else:
+            commit, tree, after = linked_remote(item, fixture)
+        result = dict(commit=commit, tree=tree, local=manifest(before), proposed=manifest(after))
+        if operation == "apply":
+            if any(item[key] != value for key, value in result.items()):
+                raise ValueError("The source revision, backup or local files changed. Check again.")
+            remote = None if item.get("backup") else (item["repository"], commit)
+            swap_linked(folder, Path(item["transaction"]), before, after, fixture, remote)
+        else:
+            result["local_files"] = file_hashes(before)
+            result["proposed_files"] = file_hashes(after)
+            result["outside_references"] = outside_references(after)
+            result["matches_for_display"] = before.keys() == after.keys() and all(
+                data == after[name] or (b"\0" not in data and b"\0" not in after[name]
+                and data.replace(b"\r\n", b"\n") == after[name].replace(b"\r\n", b"\n")) for name, data in before.items())
+            try:
+                result["files"] = linked_diff(before, after)
+            except ValueError as error:
+                result["review_issue"] = str(error)
+        return result
+    except (ValueError, OSError, subprocess.TimeoutExpired) as error:
+        return {"error": str(error) or "The linked folder could not be checked."}
+
+
 def main():
     request = json.load(sys.stdin.buffer)
     fixture = request.get("fixture")
@@ -568,6 +880,9 @@ def main():
                       GIT_CONFIG_VALUE_0="false", GIT_CONFIG_KEY_1="core.hooksPath", GIT_CONFIG_VALUE_1=os.devnull)
     if "compare" in request:
         json.dump(compare(request["compare"], fixture), sys.stdout)
+        return
+    if "linked" in request:
+        json.dump(linked(request["linked"], fixture), sys.stdout)
         return
     scanner = Path.home() / ".codex/skills/skill-updates/scripts/check_updates.py"
     check = runpy.run_path(str(scanner))["check"]

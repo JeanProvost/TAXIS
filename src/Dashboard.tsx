@@ -226,10 +226,10 @@ export function Dashboard({ workspace: { sources, history, saveSnapshots }, sugg
             <p>Start fresh agent sessions to load the installed rules.</p>}
         </section>}
         {busy && <p role="status">{remote.controller ? <>Scanning…　<button className="link" onClick={() => remote.controller?.abort()}>Cancel</button></> : "Saving and verifying changes…"}</p>}
-        {!term && page === "Upstream" ? <Upstream key={upstreamCheckout} {...remote} session={session} busy={busy} checkoutPath={upstreamCheckout} /> :
+        {!term && page === "Upstream" ? <Upstream key={upstreamCheckout} {...remote} {...{ session, busy, sources, run }} checkoutPath={upstreamCheckout} /> :
           !term && page === "Projects" ? <Projects {...{ sources, history, saveSnapshots, session, busy, run }} settings={() => navigate("Settings")} /> :
           setup ? <Sources {...{ sources, suggestions, busy, run, saveSnapshots }} /> : !term && page === "History" ?
-          <History history={history} /> : <>
+          <History history={history} session={session} busy={busy} apply={remote.apply} /> : <>
           {queue ? <p>{queueCount} change {queueCount === 1 ? "group" : "groups"} · {pending.length} {pending.length === 1 ? "file" : "files"}</p> :
             <p>{available.length} {inventory ? "skill file" : "result"}{available.length !== 1 && "s"} across {tracked} local source{tracked !== 1 && "s"}
               {inventory && " · Includes marketplace sources and cached versions"}</p>}

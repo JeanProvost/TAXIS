@@ -1,8 +1,10 @@
 import { useRef, useState } from "react";
-import { labels, type Approval, type Review, type UpstreamReport } from "./api";
+import { labels, type Action, type Approval, type Coverage, type Review, type UpstreamReport } from "./api";
 import { ApprovalDialog } from "./ApprovalDialog";
 import { EvidenceGroups, Impact } from "./Evidence";
 import { ReviewFiles, type Position, type Viewed } from "./ReviewFiles";
+import { LinkedReview } from "./LinkedReview";
+import { SkillSource } from "./SkillSource";
 import "./upstream.css";
 
 export type UpstreamProps = {
@@ -126,18 +128,46 @@ function Details({ item, apply, busy, session }: Pick<UpstreamProps, "apply" | "
   </article>;
 }
 
-export function Upstream({ busy, upstream, scope, report, apply, session, checkoutPath }: UpstreamProps & { checkoutPath?: string }) {
+export function Upstream({ busy, upstream, scope, report, apply, session, checkoutPath, sources, run }: UpstreamProps & {
+  checkoutPath?: string; sources: Coverage[]; run: (action: Action) => void;
+}) {
   const initialPaths = checkoutPath ? [checkoutPath.toLowerCase()] : [];
   const [paths, setPaths] = useState(initialPaths);
   const choices = scope?.reviews.filter(item => item.repository) ?? [];
   const selected = choices.filter(item => item.state === "Ready" && paths.includes(item.path.toLowerCase()));
   const results = report?.reviews.filter(item => item.repository) ?? [];
-  const unmanaged = scope?.reviews.filter(item => !item.repository) ?? [];
+  const [linkedPaths, setLinkedPaths] = useState<string[]>([]);
+  const covered = new Set(choices.flatMap(item => item.repository?.skills.map(skill => skill.path.toLowerCase()) ?? []));
+  const groups = new Map(["Linked", "Unlinked", "Plugin-managed and bundled", "Local-only", "Excluded"].map(name =>
+    [name, [] as { coverage: Coverage; file: Coverage["files"][number]; name: string; reason?: string }[]]));
+  const observed = new Set<string>();
+  for (const coverage of sources.filter(source => source.source.kind === "Skills")) {
+    for (const file of coverage.files) {
+      const directory = file.seen.path.replace(/[\\/][^\\/]+$/, "");
+      const key = directory.toLowerCase();
+      if (!file.seen.hash || observed.has(key) || covered.has(key)) continue;
+      observed.add(key);
+      const owner = file.installation?.kind;
+      if (!scope && (owner === "Git managed" || owner === "Marketplace source")) continue;
+      const protectedSkill = owner === "Bundled" || owner?.toLowerCase().includes("cache") ||
+        owner === "Marketplace managed" || coverage.source.agent === "Codex cache" ||
+        (coverage.source.agent === "Claude plugins" && owner !== "Marketplace source");
+      const excluded = !!coverage.issue || owner === "Project repository" || owner === "Git managed" || owner === "Marketplace source";
+      const group = protectedSkill ? "Plugin-managed and bundled" : excluded ? "Excluded" :
+        file.link ? "Linked" : file.localOnly ? "Local-only" : "Unlinked";
+      const reason = protectedSkill ? `Update through ${coverage.source.agent}${file.installation?.plugin ? " · " + file.installation.plugin : ""}.` :
+        excluded ? coverage.issue ?? (owner === "Project repository" ? "Update through the project checkout." : "Checkout unavailable in discovery.") :
+        file.origin?.method === "Skill lock" ? "The skill installer owns the lock record. Source comparison is available." :
+        coverage.skippedLinks > 0 ? "Source scan is incomplete. Resolve skipped paths before checking this copy." : undefined;
+      groups.get(group)?.push({ coverage, file, name: directory.split(/[\\/]/).at(-1) ?? directory, reason });
+    }
+  }
+  const linkedSelection = groups.get("Linked")?.filter(row => !row.reason && linkedPaths.includes(row.file.seen.path)) ?? [];
   return <div className="upstream">
-    <p>Only selected repositories will be fetched. GitHub SSH addresses are shown as HTTPS destinations.</p>
+    <p>Checking for updates contacts the selected sources. Installed files stay in place until you approve a review.</p>
     {checkoutPath && <p>Checkout from Review <code>{checkoutPath}</code></p>}
     <div className="coverage">
-      <b>{scope ? `${choices.length} checkout${choices.length === 1 ? "" : "s"} · ${unmanaged.length} unmanaged skill${unmanaged.length === 1 ? "" : "s"}` : "Local discovery"}</b>
+      <b>Git-managed{scope && ` · ${choices.length} repositories`}</b>
       <button className="link" disabled={busy} onClick={() => { setPaths(initialPaths); upstream([]); }}>
         {scope ? "Refresh scope" : "Find repositories"}　›
       </button>
@@ -158,10 +188,8 @@ export function Upstream({ busy, upstream, scope, report, apply, session, checko
           </span>
         </label>)}
         {choices.length > 0 && <button className="primary" disabled={busy || !selected.length} onClick={() => upstream(selected)}>
-          Fetch selected ({selected.length})
+          Check for updates ({selected.length} repositories)
         </button>}
-        {unmanaged.length > 0 && <details><summary>Unmanaged skills ({unmanaged.length})</summary>
-          {unmanaged.map(item => <code key={item.path}>{item.path}</code>)}</details>}
       </section>
       <div>
         <small>Last check{report && " / " + new Date(report.time).toLocaleString()}</small>
@@ -178,5 +206,40 @@ export function Upstream({ busy, upstream, scope, report, apply, session, checko
         </details>)}
       </div>
     </div>}
+    {sources.some(row => row.source.kind === "Skills" && (row.issue || row.skippedLinks > 0)) &&
+      <details><summary>Incomplete skill scans</summary>
+        {sources.filter(row => row.source.kind === "Skills" && (row.issue || row.skippedLinks > 0)).map(row =>
+          <p key={row.source.path}>{row.source.agent} · {row.issue ?? `${row.skippedLinks} linked paths skipped`}</p>)}
+      </details>}
+    {[...groups].map(([group, rows]) => <details className="checkout" key={group} open={group === "Linked" || undefined}>
+      <summary><b>{group}</b> · {rows.length} skills</summary>
+      {!rows.length && <p>No skills in this group.</p>}
+      {group === "Linked" && rows.length > 0 && <button className="primary" disabled={busy || !linkedSelection.length}
+        onClick={() => run({ path: "linked/check", paths: linkedSelection.map(row => row.file.seen.path) })}>
+        Check for updates ({linkedSelection.length} skills)
+      </button>}
+      {rows.map(row => {
+        const { file, coverage, reason } = row;
+        const check = file.linkedCheck;
+        return <article key={file.seen.path}>
+          <label className="choice">
+            {group === "Linked" && <input type="checkbox" disabled={busy || !!reason}
+              checked={linkedPaths.includes(file.seen.path)} onChange={event => setLinkedPaths(event.target.checked
+                ? [...linkedPaths, file.seen.path] : linkedPaths.filter(path => path !== file.seen.path))} />}
+            <span><b>{row.name}</b> · {coverage.source.agent}{check?.status && ` · ${check.status}`}</span>
+          </label>
+          {reason && <p>{reason}</p>}
+          {check?.success && <p>{new Date(check.success).toLocaleString()} · {check.changed} changed files</p>}
+          {check?.issue && <p role="alert" className="warning">{check.issue} · Attempt {new Date(check.attempt).toLocaleString()}</p>}
+          {check?.blocked && <p className="warning">{check.blocked}</p>}
+          {!!check?.localChanges?.length && <details><summary>Locally changed files</summary>
+            {check.localChanges.map(name => <code key={name}>{name}</code>)}</details>}
+          {!reason && !check?.issue && !!check?.changed && <LinkedReview target={{ path: file.seen.path }} {...{ session, apply, busy }} />}
+          <details><summary>Destination and source</summary><code>{file.seen.path}</code>
+            <SkillSource key={JSON.stringify(file.link)} row={{ ...row, category: group }} namesakes={[]} select={() => {}} {...{ run, busy }} />
+          </details>
+        </article>;
+      })}
+    </details>)}
   </div>;
 }

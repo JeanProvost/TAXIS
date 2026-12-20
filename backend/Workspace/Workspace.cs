@@ -2,7 +2,8 @@ namespace Taxis;
 
 internal sealed record TrackedFile(Observation Seen, string? Reviewed, string? ReviewedBlock, Guid Revision,
     string? MatchedCore = null, string? ReviewedPersonal = null, InstallationInfo? Installation = null,
-    Origin? Origin = null, SourceLink? Link = null, Comparison? Compared = null, bool SavedForReview = false)
+    Origin? Origin = null, SourceLink? Link = null, Comparison? Compared = null, bool SavedForReview = false,
+    bool LocalOnly = false, LinkedBaseline? LinkedBaseline = null, LinkedCheck? LinkedCheck = null)
 {
     public bool Classified => Installation is { Kind: not "Unknown origin" };
     public bool Pending => Seen.Hash != Reviewed || SavedForReview;
@@ -23,8 +24,9 @@ internal sealed record TrackedFile(Observation Seen, string? Reviewed, string? R
 
 internal sealed record Coverage(Source Source, DateTimeOffset Attempt, DateTimeOffset? Success,
     string? Issue, int SkippedLinks, TrackedFile[] Files, SkippedLink[]? Links = null, bool OptionalMissing = false);
-internal sealed record Activity(DateTimeOffset Time, string Action, string Path, string? Hash = null, ScanResult? Scan = null);
-internal sealed record Workspace(Coverage[] Sources, Activity[] History, bool SaveSnapshots = false)
+internal sealed record Activity(DateTimeOffset Time, string Action, string Path, string? Hash = null, ScanResult? Scan = null,
+    LinkedTransaction? LinkedBackup = null);
+internal sealed record Workspace(Coverage[] Sources, Activity[] History, bool SaveSnapshots = false, LinkedTransaction? PendingLinked = null)
 {
     public static Workspace Empty => new([], []);
 }

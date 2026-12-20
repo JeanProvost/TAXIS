@@ -67,7 +67,9 @@ function scans(history: Entry[]) {
   }).reverse();
 }
 
-export function History({ history }: Pick<Workspace, "history">) {
+export function History({ history, session, busy, apply }: Pick<Workspace, "history"> & {
+  session: string; busy: boolean; apply: (approval: Approval) => void;
+}) {
   const [view, setView] = useState("Scans");
   return <section>
     <div className="tabs">{["Scans", "Activity"].map(name =>
@@ -77,6 +79,9 @@ export function History({ history }: Pick<Workspace, "history">) {
       {history.some(entry => entry.scan) ? scans(history) : <p>No scan summaries yet. Earlier records are in Activity.</p>}
     </> : history.length ? history.map((entry, index) => <div className="tracked" key={index}>
       <b>{entry.action}</b> · {new Date(entry.time).toLocaleString()}<code>{entry.path}</code>{entry.hash && <code>{entry.hash}</code>}
+      {entry.linkedBackup && <LinkedReview target={{ backup: entry.linkedBackup.id }} {...{ session, busy, apply }} />}
     </div>) : <p>No activity yet.</p>}
   </section>;
 }
+import { LinkedReview } from "./LinkedReview";
+import type { Approval } from "./api";

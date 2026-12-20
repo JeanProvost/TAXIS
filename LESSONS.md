@@ -81,3 +81,10 @@
 **Mistake:** A sandboxed listener check showed no process even though the fixture failed to bind to the live port.
 **Correct approach:** Use a fixture-only loopback port and verify that the test session belongs to its disposable home.
 **Applies to:** Windows integration tests
+
+## 2026-12-20 — Disposable skill homes inside a checkout
+
+**Context:** Testing linked-copy ownership checks with the TAXIS fixture host.
+**Mistake:** Checking ancestors beyond the fixture home treated disposable copies under `obj` as part of the TAXIS checkout.
+**Correct approach:** Stop fixture-only checkout discovery at the configured fixture boundary and keep ancestor checks in production.
+**Applies to:** Linked-copy updates

@@ -76,6 +76,12 @@ app.MapPost("/api/rules/install", (Confirmation confirmation, WorkspaceService s
     service.ApplyAsync(confirmation, true, cancellation));
 app.MapPost("/api/update", (Confirmation confirmation, WorkspaceService service, CancellationToken cancellation) =>
     service.ApplyAsync(confirmation, false, cancellation));
+app.MapPost("/api/linked/check", (string[] paths, WorkspaceService service, CancellationToken cancellation) =>
+    service.CheckLinkedAsync(paths, cancellation));
+app.MapPost("/api/linked/preview", (LinkedRequest request, WorkspaceService service, CancellationToken cancellation) =>
+    service.PreviewLinkedAsync(request, cancellation));
+app.MapPost("/api/linked/apply", (Confirmation confirmation, WorkspaceService service, CancellationToken cancellation) =>
+    service.ApplyLinkedAsync(confirmation, cancellation));
 app.MapPost("/api/project", (ProjectRequest request, WorkspaceService service, CancellationToken cancellation) =>
     service.InspectAsync(request, cancellation));
 app.MapPost("/api/lesson", (LessonReview request, WorkspaceService service, CancellationToken cancellation) =>
@@ -105,4 +111,13 @@ app.MapPost("/api/edit/preview", (MarkdownDraft draft, WorkspaceService service,
 app.MapPost("/api/edit/save", (MarkdownConfirmation confirmation, WorkspaceService service, CancellationToken cancellation) =>
     service.SaveMarkdownAsync(confirmation, cancellation));
 app.MapGet("/api/preview", () => new { roots, reviews, report.Errors });
-app.Run();
+await app.StartAsync();
+try
+{
+    await app.Services.GetRequiredService<WorkspaceService>().RecoverPendingLinkedAsync();
+}
+catch (InvalidDataException)
+{
+    // The workspace endpoint reports invalid state without preventing the server from starting.
+}
+await app.WaitForShutdownAsync();

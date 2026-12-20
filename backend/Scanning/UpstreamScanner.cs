@@ -16,6 +16,9 @@ internal sealed class UpstreamScanner(string script, string? fixture)
     public Task<CompareResult[]> CompareAsync(IEnumerable<CompareTarget> compare, CancellationToken cancellation) =>
         ExecuteAsync(new { compare, fixture }, ScannerReport.Read<CompareResult[]>, cancellation);
 
+    public Task<LinkedResult> LinkedAsync(LinkedCommand linked, CancellationToken cancellation) =>
+        ExecuteAsync(new { linked, fixture }, ScannerReport.Read<LinkedResult>, cancellation);
+
     public async Task<ScannerReport> RunAsync(Workspace workspace, Selection[] selected, CancellationToken cancellation,
         string? approval = null)
     {

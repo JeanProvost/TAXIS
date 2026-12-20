@@ -51,7 +51,7 @@ export function SkillSource({ row: { file, coverage }, namesakes, select, run, b
     </>}
     <p>{file.installation?.kind === "Project repository" ? "Read-only. TAXIS doesn’t compare or update project repositories."
       : checkout ? "Git checkouts are compared on the Upstream page. Updates need a complete review and your approval."
-      : "Read-only. TAXIS won’t update this copy."}</p>
+      : link ? "Check this source on Upstream to see the available update method." : "Link a source to check this copy from Upstream."}</p>
     {!checkout && <details className="sourceLink">
       <summary>{link ? "Change source link" : "Link a source"}</summary>
       <form onSubmit={event => {
@@ -67,6 +67,10 @@ export function SkillSource({ row: { file, coverage }, namesakes, select, run, b
         {link && <button type="button" className="link" disabled={busy || !!coverage.issue}
           onClick={() => run({ path: "link", link: { path: seen.path } })}>Remove link</button>}
       </form>
+      {!link && <button type="button" className="link" disabled={busy || !!coverage.issue}
+        onClick={() => run({ path: "link", link: { path: seen.path, localOnly: !file.localOnly } })}>
+        {file.localOnly ? "Clear local-only status" : "Mark local-only"}
+      </button>}
     </details>}
     {namesakes.length > 1 && <>
       <h3>Files named {namesakes[0]?.name}</h3>

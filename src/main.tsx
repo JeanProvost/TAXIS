@@ -91,7 +91,8 @@ function App({ session, suggestions, initial }: Awaited<ReturnType<typeof openSe
     }
   }
   async function run(action: Action, showError = true) {
-    const operation = action.path === "scan" || action.path === "sources" || action.path === "compare" ? new AbortController() : undefined;
+    const operation = action.path === "scan" || action.path === "sources" || action.path === "compare" ||
+      action.path === "linked/check" ? new AbortController() : undefined;
     setController(operation);
     setBusy(true);
     setError(undefined);

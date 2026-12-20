@@ -14,6 +14,7 @@ internal sealed partial class WorkspaceService
         artifacts.Clear();
         rulePreview = null;
         markdownEdit = null;
+        linkedApproval = null;
     }
 
     private Review OfferUpdate(Workspace workspace, Review item)
