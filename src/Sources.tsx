@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { Action, Coverage, Source } from "./api";
 
 type Props = {
@@ -7,12 +7,16 @@ type Props = {
   busy: boolean;
   saveSnapshots: boolean;
   run: (action: Action) => void;
+  incompleteOnly?: boolean;
+  clearFilter?: () => void;
 };
 
-export function Sources({ suggestions, sources, busy, run, saveSnapshots }: Props) {
+export function Sources({ suggestions, sources, busy, run, saveSnapshots, incompleteOnly, clearFilter }: Props) {
   const [chosen, choose] = useState<string[]>([]);
   const [kind, setKind] = useState<Source["kind"]>("Instruction");
   const [path, setPath] = useState("");
+  const trackedSources = useRef<HTMLHeadingElement>(null);
+  useEffect(() => { if (incompleteOnly) trackedSources.current?.focus(); }, [incompleteOnly]);
   const options = suggestions.filter(item => !sources.some(row => row.source.path === item.path));
   const selected = options.filter(item => chosen.includes(item.path));
   return <div className="sourceGrid">
@@ -58,8 +62,10 @@ export function Sources({ suggestions, sources, busy, run, saveSnapshots }: Prop
         </label>
       </section>
       {sources.length > 0 && <section>
-        <h2>Tracked sources</h2>
-        {sources.map(({ source, issue, success, files, skippedLinks, links, optionalMissing }) =>
+        <h2 ref={trackedSources} tabIndex={-1}>Tracked sources</h2>
+        {incompleteOnly && <p>Sources with incomplete scans · <button className="link" onClick={clearFilter}>Show all sources</button></p>}
+        {sources.filter(row => !incompleteOnly || (!row.optionalMissing && (row.issue || row.skippedLinks)))
+          .map(({ source, issue, success, files, skippedLinks, links, optionalMissing }) =>
           <div className="tracked" key={source.path}>
             <b>{source.agent}</b> · {files.filter(file => file.seen.hash).length} files
             <small>{source.path}</small>

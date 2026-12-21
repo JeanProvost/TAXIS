@@ -89,6 +89,13 @@
 **Correct approach:** Stop fixture-only checkout discovery at the configured fixture boundary and keep ancestor checks in production.
 **Applies to:** Linked-copy updates
 
+## 2026-12-20 — Unlinked skills with unknown origins
+
+**Context:** Grouping skill copies by how they are managed.
+**Mistake:** Treating every copy with `Classified: false` as unresolved would hide ordinary unlinked copies.
+**Correct approach:** Use the installation and link records. A copy recorded as `Unknown origin` may still be eligible for linking.
+**Applies to:** Overview and Upstream
+
 ## 2026-12-20 — Inspector keys
 
 **Context:** Switching between skills in the details panel.
@@ -102,10 +109,3 @@
 **Mistake:** A process held Taxis.dll open even after the suite finished.
 **Correct approach:** Use a separate build output when another process may be using the debug build.
 **Applies to:** Windows integration tests
-
-## 2026-12-20 — Reviewed text from local Git
-
-**Context:** Recovering the reviewed version of a pending file from the checkout's HEAD blob.
-**Mistake:** Hashing the blob as stored. Git for Windows checks out LF blobs as CRLF, so the reviewed disk hash never matched.
-**Correct approach:** Try both the blob text and its CRLF form against the reviewed hash.
-**Applies to:** Source resolution

@@ -24,7 +24,7 @@ export function skillGuide(text: string) {
     if (commands.size >= 4) continue;
     const example = line.match(/\x60(\/[\w:-]+(?: [^\x60]{1,100})?)\x60/) ??
       line.match(/^\s*(?:[-*|]\s*)?(\/[\w:-]+(?: [\w<>[\].-]+)*?)(?=\s*(?:$|\||— |- |:))/) ??
-      line.match(/\bRun \x60((?:python3?|node|npx|bash|pwsh) [^\x60]{1,100})\x60/i);
+      line.match(/^\s*(?:(?:[-*+]|\d+[.)])\s+)?Run \x60((?:python3?|node|npx|bash|pwsh) [^\x60]{1,100})\x60/i);
     if (!example?.[1]) continue;
     const command = example[1];
     const modes = command.match(/^(\/[\w:-]+) ([\w-]+(?:\|[\w-]+)+)$/);

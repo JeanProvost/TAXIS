@@ -49,6 +49,13 @@ def browser(path, screenshot=None, width=1440):
         ], timeout=25).decode("utf-8")
 
 
+def interactive_browser(home, mode, width=1440):
+    with TemporaryDirectory(dir="obj", ignore_cleanup_errors=True) as profile:
+        return subprocess.check_output([
+            "node", "scripts/verify_overview.mjs", BASE, str(home), str(Path(profile).resolve()), mode, str(width)
+        ], timeout=150).decode("utf-8")
+
+
 class ReviewTests(unittest.TestCase):
     def test_linked_backup_and_replacement_failure(self):
         for phase in ("backup", "verification"):
@@ -213,7 +220,7 @@ class ScanHistoryTests(Host):
         self.host.wait(timeout=5)
         self.start()
         self.assertEqual(api("workspace", self.token), result)
-        html = browser("/")
+        html = interactive_browser(self.home, "history")
         self.assertLess(html.index("Local changes to review"), html.index("Scan coverage"))
         unchanged = api("scan", self.token, {})["history"][0]["scan"]
         self.assertNotEqual(unchanged["id"], scan["id"])
@@ -394,7 +401,7 @@ class LocalReviewTests(Host):
         custom = next(row["files"][0] for row in api("workspace", self.token)["sources"] if row["source"]["kind"] == "Instruction")
         self.refused("edit/preview", {"revision": custom["revision"], "text": "Still managed\n"})
         for width in (1440, 390):
-            html = browser("/", width=width)
+            html = interactive_browser(self.home, "history", width)
             self.assertIn("4 change groups · 5 files", html)
             self.assertEqual(html.count(">Cache replacement</em>"), 1)
             self.assertIn("Previous cache path", html)
@@ -446,7 +453,7 @@ class PreviewTests(Host):
             api("workspace")
         self.assertEqual(failure.exception.code, 403)
         failure.exception.close()
-        self.assertIn("Choose your first sources", browser("/"))
+        self.assertIn("Add sources", browser("/"))
         browser("/", "onboarding.png")
         soul = self.home / "SOUL.md"
         skills = self.home / ".codex" / "skills"
@@ -477,7 +484,7 @@ class PreviewTests(Host):
         self.host.wait(timeout=5)
         self.start()
         self.assertEqual(files(api("workspace", self.token)), first)
-        html = browser("/")
+        html = interactive_browser(self.home, "history")
         self.assertIn("Personal edit", html)
         self.assertIn("Mark as reviewed", html)
         self.assertNotIn("private edit", html)
@@ -1320,6 +1327,44 @@ class ResolutionTests(Host):
         self.assertIsNone(self.files(api("scan", self.token, {}))[copy]["seen"]["hash"])
         self.refused("link", link)
         api("forget", self.token, {"path": str(root)})
+
+
+class OverviewTests(Host):
+    def test_overview_navigation_and_review(self):
+        codex = self.home / ".codex/skills"
+        claude = self.home / ".claude/skills"
+        cache = self.home / ".codex/plugins/cache"
+        failed_root = self.home / ".hermes/skills"
+        failed_root.mkdir(parents=True)
+        long_skill = failed_root / ("long-skill-" + "instructions" * 7) / "SKILL.md"
+        long_skill.parent.mkdir()
+        long_skill.write_bytes(b"Last known Hermes instructions\n")
+        instruction = self.home / "SOUL.md"
+        instruction.write_bytes(b"Reviewed instructions\n")
+        alpha, beta = claude / "alpha/SKILL.md", codex / "beta/SKILL.md"
+        removed = codex / "removed/SKILL.md"
+        for skill in (alpha, beta, removed, codex / "alpha/SKILL.md"):
+            skill.parent.mkdir(parents=True, exist_ok=True)
+            skill.write_bytes(b"Initial\n")
+        original = upstream_fixture.cached_skill(cache, "replacement", "1.0", b"Old cache\n", folder="replacement")
+        newer = cache / "fixture/replacement/2.0/skills/replacement/SKILL.md"
+        ambiguous = cache / "fixture/another/1.0/skills/alpha/SKILL.md"
+        remote, _ = upstream_fixture.history(self.home, "linked", {"SKILL.md": b"Initial\n"}, {"SKILL.md": b"Linked update\n"})
+        first = upstream_fixture.git(remote, "rev-parse", "HEAD~1").decode().strip()
+        latest = upstream_fixture.git(remote, "rev-parse", "HEAD").decode().strip()
+        upstream_fixture.git(remote, "update-ref", "refs/heads/main", first, latest)
+        checkouts = []
+        for name in ("first-git", "failed-git", "unchecked-git"):
+            source, checkout = upstream_fixture.history(
+                self.home, name, {f"{name}/SKILL.md": b"Old\n"}, {f"{name}/SKILL.md": b"New\n"})
+            if name == "failed-git":
+                failed_remote = source
+            checkouts.append(str(checkout.parent))
+        config = dict(codex=codex, claude=claude, instruction=instruction, cache=cache, original=original, newer=newer,
+                      ambiguous=ambiguous, alpha=alpha, beta=beta, removed=removed, failedRoot=failed_root,
+                      linkedRemote=remote, firstCommit=first, nextCommit=latest, checkouts=checkouts, failedRemote=failed_remote)
+        (self.home / "overview-fixture.json").write_text(json.dumps(config, default=str), encoding="utf-8")
+        interactive_browser(self.home, "overview")
 
 
 if __name__ == "__main__":
