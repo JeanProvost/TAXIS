@@ -25,7 +25,7 @@ internal sealed record TrackedFile(Observation Seen, string? Reviewed, string? R
 internal sealed record Coverage(Source Source, DateTimeOffset Attempt, DateTimeOffset? Success,
     string? Issue, int SkippedLinks, TrackedFile[] Files, SkippedLink[]? Links = null, bool OptionalMissing = false);
 internal sealed record Activity(DateTimeOffset Time, string Action, string Path, string? Hash = null, ScanResult? Scan = null,
-    LinkedTransaction? LinkedBackup = null);
+    LinkedTransaction? LinkedBackup = null, PatchNotes? Notes = null);
 internal sealed record Workspace(Coverage[] Sources, Activity[] History, bool SaveSnapshots = false, LinkedTransaction? PendingLinked = null)
 {
     public static Workspace Empty => new([], []);

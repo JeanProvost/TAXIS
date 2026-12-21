@@ -6,6 +6,7 @@ import { Projects, SharedRules } from "./Instructions";
 import { hasIncoming, managedSkills, repositories, Upstream, type UpstreamProps, type UpstreamView } from "./Upstream";
 import { presentSkills, skillName, SkillCoverage, type Metric } from "./Coverage";
 import { History, type HistoryView } from "./History";
+import { UpdateNotes } from "./UpdateNotes";
 import { Overview } from "./Overview";
 import { cacheReplacements, cacheVersion, LocalReview, ReplacementPaths, type Replacement } from "./LocalReview";
 import "./dashboard.css";
@@ -246,7 +247,9 @@ export function Dashboard({ workspace: { sources, history, saveSnapshots }, sugg
         {error && <p role="alert">{error}</p>}
         {outcomes.length > 0 && <section className="outcomes" role="status">
           <button className="link" onClick={dismiss}>Dismiss</button>
-          {outcomes.map(entry => <div key={entry.path}><b>{entry.action}</b><code>{entry.path}</code></div>)}
+          {outcomes.map(entry => <div key={entry.path}><b>{entry.action}</b><code>{entry.path}</code>
+            {entry.notes && <UpdateNotes notes={entry.notes} session={session} />}
+          </div>)}
           {outcomes.some(entry => entry.action.startsWith("Rules installed")) &&
             <p>Start fresh agent sessions to load the installed rules.</p>}
         </section>}

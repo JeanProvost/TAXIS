@@ -134,9 +134,17 @@ export type ScanResult = {
 export type Workspace = {
   sources: Coverage[];
   history: { scan: ScanResult | null; time: string; path: string; action: string; hash: string | null;
-    linkedBackup?: { id: string } | null }[];
+    linkedBackup?: { id: string } | null; notes?: PatchNotes | null }[];
   saveSnapshots: boolean;
 };
+
+export type PatchNotes = {
+  skills: { name: string; change: string; files: number; paths: string[]; added: string[]; removed: string[] }[];
+  commits: string[]; flags: number; outsideReferences: number; partial: boolean;
+};
+
+export const explainNotes = (token: string, evidence: string) =>
+  request<{ summary: string; source: string }>("notes/explain", token, "POST", { evidence, confirmed: true });
 
 async function request<T>(path: string, token: string, method = "GET", body?: unknown, signal?: AbortSignal): Promise<T> {
   const response = await fetch("/api/" + path, {

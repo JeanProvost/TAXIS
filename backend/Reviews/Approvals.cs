@@ -73,12 +73,14 @@ internal sealed partial class WorkspaceService
                         "Installation refused · preview changed or inaccessible", target.Path, target.From)).ToArray();
                 }
             }
-            else if (!rules && approvals.Remove(confirmation.Approval, out var repo) && repo.Remote is not null)
+            else if (!rules && approvals.Remove(confirmation.Approval, out var repo) && repo.Remote is not null &&
+                repo.Artifact is { } id && artifacts.TryGetValue(id, out var artifact))
             {
                 if (repo.Flags.Length > 0 && !confirmation.FlagsAcknowledged)
                     throw new ArgumentException("Acknowledge the flags and fetch a new review.");
+                var notes = PatchNotes.FromCheckout(repo, artifact);
                 InvalidatePreviews();
-                outcomes = [await UpdateAsync(current, repo)];
+                outcomes = [await UpdateAsync(current, repo, notes)];
             }
             else
                 throw new ArgumentException("This approval is stale. Review a new preview.");
@@ -105,7 +107,7 @@ internal sealed partial class WorkspaceService
         }
     }
 
-    private async Task<Activity> UpdateAsync(Workspace current, Checkout repo)
+    private async Task<Activity> UpdateAsync(Workspace current, Checkout repo, PatchNotes notes)
     {
         var outcome = "Update unverified · inspect checkout before retrying";
         try
@@ -127,6 +129,6 @@ internal sealed partial class WorkspaceService
         }
         var revisions = outcome == "Updated and verified" ? $"{repo.CurrentSha} → {repo.UpstreamSha}" :
             $"Reviewed {repo.CurrentSha} · requested {repo.UpstreamSha}";
-        return new(DateTimeOffset.UtcNow, outcome, repo.Path, revisions);
+        return new(DateTimeOffset.UtcNow, outcome, repo.Path, revisions, Notes: outcome == "Updated and verified" ? notes : null);
     }
 }
