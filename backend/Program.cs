@@ -24,6 +24,8 @@ builder.Services.AddSingleton(inventory);
 builder.Services.AddSingleton(new UpstreamScanner(Path.Combine(builder.Environment.ContentRootPath, "upstream.py"), testHome));
 builder.Services.AddSingleton(new WorkspaceStore(Path.Combine(storage, "TAXIS")));
 builder.Services.AddSingleton<WorkspaceService>();
+builder.Services.AddHttpClient("patch-notes", client => client.Timeout = TimeSpan.FromSeconds(30))
+    .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
 
 using var input = File.OpenRead(Path.Combine(builder.Environment.ContentRootPath, "Fixtures", "scan.json"));
 var report = ScannerReport.Read<ScannerReport>(input);
@@ -75,6 +77,9 @@ app.Use(async (context, next) =>
 app.UseDefaultFiles();
 app.UseStaticFiles();
 app.MapGet("/api/session", () => new { session, suggestions = inventory.Suggestions });
+app.MapPost("/api/notes/explain", (ExplanationRequest request, IHttpClientFactory clients, CancellationToken cancellation) =>
+    testHome is null ? PatchExplanation.GenerateAsync(request, clients, cancellation)
+        : throw new ArgumentException("External requests are disabled in fixtures."));
 app.MapGet("/api/workspace", (WorkspaceService service) => service.Read());
 app.MapPost("/api/rules/preview", (WorkspaceService service, CancellationToken cancellation) =>
     service.PreviewRulesAsync(cancellation));

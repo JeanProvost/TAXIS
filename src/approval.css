@@ -16,5 +16,9 @@ dialog.approval {
 .approval code { margin: 6px 0; }
 .approval .ruleHead { padding-bottom: 14px; }
 .outcomes { margin-bottom: 20px; }
-.outcomes button { float: right; }
+.outcomes > button { float: right; }
+.patchNotes { margin-top: 16px; overflow-wrap: anywhere; }
+.patchNotes p, .patchNotes ul { margin: 8px 0; }
+.patchNotes ul { padding-left: 20px; }
+.patchNotes pre { white-space: pre-wrap; padding: 12px; background: var(--canvas); }
 .outcomes div + div, .outcomes p { margin-top: 12px; }

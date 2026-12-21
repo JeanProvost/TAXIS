@@ -665,7 +665,8 @@ class PreviewTests(Host):
         git(repo, "branch", "--set-upstream-to=origin/main")
         token = approval()
         remote = folder / "origin.git"
-        newer = upstream_fixture.revision("Upstream advanced", {"verify/SKILL.md": "Next"})
+        newer = upstream_fixture.revision("feat: verify release reports", {
+            "verify/SKILL.md": "Use `/verify-report` - Check a release report\n"})
         git(remote, "fast-import", "--quiet", data=newer.replace("M 100644", "from refs/heads/main^0\nM 100644").encode())
         self.assertIn("refused", api("update", self.token, token)["outcomes"][0]["action"])
         self.assertEqual(git(repo, "rev-parse", "HEAD"), before)
@@ -674,6 +675,14 @@ class PreviewTests(Host):
         success = api("update", self.token, token)
         self.assertEqual(self.outside_targets(repo), unchanged)
         self.assertEqual(success["outcomes"][0]["action"], "Updated and verified")
+        notes = success["outcomes"][0]["notes"]
+        skills = {skill["name"]: skill for skill in notes["skills"]}
+        self.assertIn("description: Validate releases", skills["build"]["added"])
+        self.assertIn("/verify-report", skills["verify"]["added"][0])
+        self.assertEqual(skills["verify"]["removed"], ["Initial"])
+        self.assertNotIn("print('new')", json.dumps(notes))
+        self.assertEqual(api("workspace", self.token)["history"][0]["notes"], notes)
+        interactive_browser(self.home, "notes", 390)
         self.assertEqual(git(repo, "rev-parse", "HEAD"), git(remote, "rev-parse", "HEAD"))
         self.refused("update", token)
         self.assertIsNone(fetch()["approval"])
@@ -1184,6 +1193,7 @@ class ResolutionTests(Host):
         script.write_bytes(b"after preview\n")
         failed = api("linked/apply", self.token, approve(reviewed))
         self.assertIn("failed", failed["outcomes"][0]["action"])
+        self.assertIsNone(failed["outcomes"][0]["notes"])
         self.assertEqual(script.read_bytes(), b"after preview\n")
         self.refused("linked/apply", approve(reviewed))
         script.write_bytes(b"print(1)\n")
@@ -1202,6 +1212,10 @@ class ResolutionTests(Host):
         self.assertTrue(reviewed["replacement"])
         result = api("linked/apply", self.token, approve(reviewed))
         backup = result["outcomes"][0]["linkedBackup"]
+        note = result["outcomes"][0]["notes"]["skills"][0]
+        self.assertEqual((note["name"], note["files"], note["added"]), ("copy", 23, []))
+        self.assertIn("run.py", note["paths"])
+        self.assertEqual(len(note["paths"]), 10)
         self.assertEqual(script.read_bytes(), b"print(3)\n")
         self.assertEqual(duplicate.with_name("run.py").read_bytes(), b"print(1)\n")
         self.assertEqual(unrelated.read_bytes(), b"Initial\n")
@@ -1211,7 +1225,8 @@ class ResolutionTests(Host):
         script.write_bytes(b"after update\n")
         self.assertIsNone(api("linked/preview", self.token, restore)["approval"])
         script.write_bytes(b"print(3)\n")
-        api("linked/apply", self.token, approve(api("linked/preview", self.token, restore)))
+        restored = api("linked/apply", self.token, approve(api("linked/preview", self.token, restore)))
+        self.assertIsNone(restored["outcomes"][0]["notes"])
         self.assertEqual(script.read_bytes(), b"print(1)\n")
         success = check()["success"]
         remote.rename(self.home / "linked-offline.git")

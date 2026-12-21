@@ -1,10 +1,12 @@
 import type { Approval, ScanResult, Workspace } from "./api";
 import { LinkedReview } from "./LinkedReview";
+import { UpdateNotes } from "./UpdateNotes";
+import { reveal } from "./ReviewFiles";
 
 type Entry = Workspace["history"][number];
 type Check = Entry & { scan: ScanResult };
 export const scanTitles = { Inventory: "Local inventory", Registration: "Source registration", Comparison: "Skill comparison", Upstream: "Upstream check" };
-const views = ["Local changes", "Scans", "Activity"] as const;
+const views = ["Local changes", "Patch Notes", "Scans", "Activity"] as const;
 export type HistoryView = typeof views[number];
 
 function totals(checks: Check[]) {
@@ -76,7 +78,16 @@ export function History({ history, session, busy, apply, view, onView }: Pick<Wo
   return <>
     <div className="tabs" role="group" aria-label="History views">{views.map(name =>
       <button key={name} aria-pressed={view === name} onClick={() => onView(name)}>{name}</button>)}</div>
-    {view !== "Local changes" && <section aria-label={view}>{view === "Scans" ? <>
+    {view === "Patch Notes" && <section aria-label={view}>
+      {!history.some(entry => entry.notes) && <p>Patch notes appear here after your next verified skill update.</p>}
+      {history.map(entry => entry.notes && <details className="tracked" key={entry.time + entry.path}>
+        <summary><b>{entry.notes.skills.slice(0, 3).map(skill => reveal(skill.name)).join(", ")}
+          {entry.notes.skills.length > 3 && "… "}</b> · {new Date(entry.time).toLocaleString()}</summary>
+        <code>{entry.path}</code><code>{entry.hash}</code>
+        <UpdateNotes notes={entry.notes} session={session} />
+      </details>)}
+    </section>}
+    {view !== "Local changes" && view !== "Patch Notes" && <section aria-label={view}>{view === "Scans" ? <>
       <p>Historical results only. Fetch again to review current upstream evidence.</p>
       {history.some(entry => entry.scan) ? scans(history) : <p>No scan summaries yet. Earlier records are in Activity.</p>}
     </> : history.length ? history.map((entry, index) => <div className="tracked" key={index}>

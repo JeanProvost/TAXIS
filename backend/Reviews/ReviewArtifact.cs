@@ -76,7 +76,9 @@ internal sealed partial class ReviewArtifact
         return [.. pages];
     }
 
-    private static IEnumerable<PageRow> Rows(string text)
+    internal IEnumerable<PageRow> FileRows(int index) => files[index].SelectMany(page => page);
+
+    internal static IEnumerable<PageRow> Rows(string text)
     {
         int? next = null;
         foreach (var line in (text.EndsWith('\n') ? text[..^1] : text).Split('\n'))
