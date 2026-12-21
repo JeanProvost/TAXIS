@@ -158,7 +158,7 @@ Use **verb + object** on consequential buttons. Put the destination and reversib
 
 ## 08 / What to deliver and how to judge it
 
-**First critique:** bring two art directions using the same populated Overview and flagged Git diff. Show both at actual size. Choose the direction that makes the next decision easiest while giving TAXIS a recognizable silhouette, typography and comparison pattern.
+**For the first critique**, bring two art directions using the same populated Overview and flagged Git diff. Show both at actual size. Choose the direction that makes the next decision easiest while giving TAXIS a recognizable silhouette, typography and comparison pattern.
 
 **Design handoff**
 
