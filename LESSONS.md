@@ -88,3 +88,10 @@
 **Mistake:** Checking ancestors beyond the fixture home treated disposable copies under `obj` as part of the TAXIS checkout.
 **Correct approach:** Stop fixture-only checkout discovery at the configured fixture boundary and keep ancestor checks in production.
 **Applies to:** Linked-copy updates
+
+## 2026-12-20 — Reviewed text from local Git
+
+**Context:** Recovering the reviewed version of a pending file from the checkout's HEAD blob.
+**Mistake:** Hashing the blob as stored. Git for Windows checks out LF blobs as CRLF, so the reviewed disk hash never matched.
+**Correct approach:** Try both the blob text and its CRLF form against the reviewed hash.
+**Applies to:** Source resolution

@@ -35,6 +35,12 @@ var session = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
 app.Use(async (context, next) =>
 {
     var request = context.Request;
+    // The API accepts only the loopback address, so a localhost page could never open a session.
+    if (request.Host.Host.Equals("localhost", StringComparison.OrdinalIgnoreCase))
+    {
+        context.Response.Redirect(localUrl + request.PathBase + request.Path + request.QueryString, false, true);
+        return;
+    }
     context.Response.Headers.ContentSecurityPolicy = "default-src 'self'; frame-ancestors 'none'; base-uri 'none'";
     if (request.Path.StartsWithSegments("/api"))
     {

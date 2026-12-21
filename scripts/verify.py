@@ -1,6 +1,7 @@
 """Run after npm run build and dotnet build. Requires Chrome on Windows."""
 from hashlib import md5
 from html import unescape
+from http.client import HTTPConnection
 import json
 import shutil
 import socket
@@ -172,6 +173,14 @@ class Host(unittest.TestCase):
 
 
 class ScanHistoryTests(Host):
+    def test_localhost_redirects_to_loopback_address(self):
+        port = int(BASE.rsplit(":", 1)[1])
+        connection = HTTPConnection("127.0.0.1", port, timeout=20)
+        self.addCleanup(connection.close)
+        connection.request("GET", "/?preview", headers={"Host": f"localhost:{port}"})
+        response = connection.getresponse()
+        self.assertEqual((response.status, response.getheader("Location")), (307, BASE + "/?preview"))
+
     def test_inventory_history(self):
         root = self.home / "inventory"
         first = root / "first/SKILL.md"
@@ -319,6 +328,18 @@ class LocalReviewTests(Host):
         tracked_file.write_bytes(b"Local edit\n")
         comparison = self.comparison(self.tracked(tracked_file, api("scan", self.token, {})))
         self.assertEqual(comparison["previous"], "Committed baseline\n")
+        self.assertIn("local Git", comparison["previousSource"])
+
+    def test_git_baseline_with_converted_line_endings(self):
+        _, checkout = upstream_fixture.history(self.home, "crlf-git", {"AGENTS.md": b"Committed baseline\n"},
+                                               {"AGENTS.md": b"Incoming unrelated\n"})
+        tracked_file = checkout / "AGENTS.md"
+        # Git for Windows with core.autocrlf=true checks out LF blobs as CRLF.
+        tracked_file.write_bytes(b"Committed baseline\r\n")
+        self.track(checkout, "Project")
+        tracked_file.write_bytes(b"Local edit\r\n")
+        comparison = self.comparison(self.tracked(tracked_file, api("scan", self.token, {})))
+        self.assertEqual(comparison["previous"], "Committed baseline\r\n")
         self.assertIn("local Git", comparison["previousSource"])
 
     def test_markdown_preview_confirmation_and_stale_file(self):

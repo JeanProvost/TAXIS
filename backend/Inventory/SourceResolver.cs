@@ -280,9 +280,15 @@ internal sealed partial class SourceResolver(string home, string? fixture, Sourc
             text = text.ReplaceLineEndings("\n");
         if (kind == SourceKind.Core)
             text = text.Trim();
-        var bytes = LocalInventory.ReviewBytes(text);
-        return bytes is not null && (LocalInventory.Hash(bytes) == hash ||
-            LocalInventory.Hash([.. Encoding.UTF8.Preamble, .. bytes]) == hash) ? text : null;
+        // Git for Windows checks out LF blobs as CRLF, so the reviewed disk bytes may use either form.
+        foreach (var candidate in new[] { text, text.Replace("\r\n", "\n").Replace("\n", "\r\n") })
+        {
+            var bytes = LocalInventory.ReviewBytes(candidate);
+            if (bytes is not null && (LocalInventory.Hash(bytes) == hash ||
+                LocalInventory.Hash([.. Encoding.UTF8.Preamble, .. bytes]) == hash))
+                return candidate;
+        }
+        return null;
     }
 
     private static async Task<string?> GitAsync(string folder, CancellationToken cancellation, params string[] arguments)
