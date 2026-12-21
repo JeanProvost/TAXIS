@@ -139,7 +139,8 @@ export type Workspace = {
 };
 
 export type PatchNotes = {
-  skills: { name: string; change: string; files: number; paths: string[]; added: string[]; removed: string[] }[];
+  skills: { name: string; change: string; files: number; paths: string[]; added: string[]; removed: string[];
+    permissionsChanged?: boolean | null; move?: string | null }[];
   commits: string[]; flags: number; outsideReferences: number; partial: boolean;
 };
 

@@ -1,6 +1,7 @@
 namespace Taxis;
 
-internal sealed record SkillNote(string Name, string Change, int Files, string[] Paths, string[] Added, string[] Removed);
+internal sealed record SkillNote(string Name, string Change, int Files, string[] Paths, string[] Added, string[] Removed,
+    bool? PermissionsChanged = null, string? Move = null);
 internal sealed record PatchNotes(SkillNote[] Skills, string[] Commits, int Flags, int OutsideReferences, bool Partial)
 {
     // Retain short excerpts from the approved diff, never whole patches or script bodies.
@@ -55,11 +56,18 @@ internal sealed record PatchNotes(SkillNote[] Skills, string[] Commits, int Flag
         foreach (var group in groups)
         {
             var skill = group.Key;
+            var permissionsChanged = skill?.Fields.Any(field => field.Name is "allowed-tools" or "disallowed-tools");
+            if (skill is { Change: "Moved" or "ProbableMove", Matches: [var destination] })
+            {
+                notes.Add(new(skill.Name, skill.Change, skill.Files, [], [], [], permissionsChanged,
+                    $"{skill.Folder} → {destination}"));
+                continue;
+            }
             var rows = group.Where(item => item.Item.Kind == ContentKind.Text &&
                 Path.GetFileName(item.Item.Path) == "SKILL.md" && skill?.Change is "Added" or "Changed")
                 .SelectMany(item => artifact.FileRows(item.Index));
             notes.Add(Describe(skill?.Name ?? "Repository files", skill?.Change ?? "Changed",
-                [.. group.Select(item => item.Item.Path)], rows));
+                [.. group.Select(item => item.Item.Path)], rows) with { PermissionsChanged = permissionsChanged });
         }
         return new([.. notes], [.. (repo.Log ?? []).Where(line => line.Length <= 240).Take(6)],
             repo.Flags.Length, 0, repo.Impact is null or { Partial: true } || repo.CompleteEvidence != true);

@@ -103,7 +103,15 @@ try {
     await expectText("Overview", "h1");
   };
   await reload();
-  if (mode === "notes") {
+  if (mode === "permissions") {
+    await click("History", "nav button");
+    await click("Patch Notes", ".tabs button");
+    await click("", "section[aria-label='Patch Notes'] > details > summary");
+    await expectText("Tool permissions changed", ".patchNotes");
+    assert.deepEqual(await evaluate(`[...document.querySelectorAll(".patchNotes article .warning")]
+      .map(node => node.closest("article").querySelector("b").textContent)`), ["real"]);
+    await expectText("old/kit → new/kit", ".patchNotes");
+  } else if (mode === "notes") {
     await click("History", "nav button");
     await click("Patch Notes", ".tabs button");
     await click("", "section[aria-label='Patch Notes'] > details > summary");

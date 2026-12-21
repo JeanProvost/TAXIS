@@ -61,8 +61,11 @@ function SkillChanges({ skill, session }: { skill: Skill; session: string }) {
   return <article className="tracked">
     <b>{reveal(name)}</b> · {skill.change === "ProbableMove" ? "Possible move" : skill.change}
     <p>{reveal(highlight(skill))}</p>
-    {[...added, ...removed].some(line => /^allowed-tools:/i.test(line)) &&
+    {skill.permissionsChanged &&
       <p className="warning">Tool permissions changed. Review allowed tools before use.</p>}
+    {skill.permissionsChanged == null && [...added, ...removed].some(line =>
+      /^(dis)?allowed-tools:/i.test(line) && added.includes(line) !== removed.includes(line)) &&
+      <p>Excerpts mention tool permissions. Check the SKILL.md header to confirm any change.</p>}
     {commands.length > 0 && <>
       <b>Commands to explore</b>
       <ul>{commands.map(([command, purpose]) => <li key={command}>
@@ -72,12 +75,12 @@ function SkillChanges({ skill, session }: { skill: Skill; session: string }) {
     </>}
     {commands.length === 0 && added.some(line => /^description:\s+["']?\p{L}/iu.test(line)) &&
       <p>Try asking “Use {reveal(name)} to walk me through this task. Show an example before making changes.”</p>}
-    <details>
+    {skill.move ? <p><code>{reveal(skill.move)}</code> · {files} changed {files === 1 ? "file" : "files"}</p> : <details>
       <summary>{files} changed {files === 1 ? "file" : "files"}{evidence && " · Instruction excerpts"}</summary>
       {paths.map(path => <code key={path}>{reveal(path)}</code>)}
       {files > paths.length && <p>Plus {files - paths.length} more files</p>}
       {evidence && <pre>{evidence}</pre>}
-    </details>
+    </details>}
     {evidence && evidence.length <= 6000 && <Explanation evidence={evidence} session={session} />}
   </article>;
 }

@@ -861,6 +861,25 @@ class ArtifactTests(Host):
         return [first] + [api("artifact", self.token, {"artifact": result["artifact"], "file": index, "page": page})
                           for page in range(1, first["pages"])]
 
+    def test_patch_note_moves_and_permissions(self):
+        header = b"---\nname: kit\nallowed-tools: Read\n---\n"
+        before = {"old/kit/SKILL.md": header, "old/kit/run.py": b"pass\n", "old/kit/info.txt": b"Info\n",
+                  "old/edit/SKILL.md": b"Edit\n", "old/edit/info.txt": b"Old\n",
+                  "example/SKILL.md": b"Guide\n", "endings/SKILL.md": header.replace(b"\n", b"\r\n"),
+                  "real/SKILL.md": header}
+        after = {path: None for path in before if path.startswith("old/")}
+        after.update({path.replace("old/", "new/"): before[path] for path in after})
+        after.update({"new/edit/info.txt": b"New\n", "example/SKILL.md": b"Guide\n```yaml\nallowed-tools: Bash\n```\n",
+                      "endings/SKILL.md": header, "real/SKILL.md": header.replace(b"Read", b"Write")})
+        _, _, row = self.prepare("patch-notes", before, after)
+        result = api("update", self.token, dict(approval=row["approval"], confirmed=True, flagsAcknowledged=True))
+        skills = {skill["name"]: skill for skill in result["outcomes"][0]["notes"]["skills"]}
+        for name, count in (("kit", 0), ("edit", 1)):
+            with self.subTest(name=name):
+                self.assertEqual(skills[name]["files"], count)
+                self.assertEqual(skills[name]["paths"], [])
+        interactive_browser(self.home, "permissions")
+
     def test_complete_pages(self):
         skill = "".join(f"Rule {number}\n" for number in range(1500)).encode()
         before = {"kit/SKILL.md": b"Start\n", "kit/endings.txt": b"one\ntwo\n", "kit/old.txt": b"Gone\n"}
