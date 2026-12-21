@@ -1,6 +1,36 @@
-import { useState } from "react";
-import type { Action } from "./api";
+import { useEffect, useState } from "react";
+import { loadComparison, type Action } from "./api";
 import type { Row } from "./Dashboard";
+import { skillGuide } from "./skillGuide";
+import { reveal } from "./ReviewFiles";
+
+export function SkillGuide({ revision, session }: { revision: string; session: string }) {
+  const [guide, setGuide] = useState<ReturnType<typeof skillGuide> | null>();
+  useEffect(() => {
+    const operation = new AbortController();
+    loadComparison(session, revision, operation.signal).then(({ current }) => {
+      setGuide(current === null ? null : skillGuide(current));
+    }).catch(() => {
+      if (!operation.signal.aborted) setGuide(null);
+    });
+    return () => operation.abort();
+  }, [revision, session]);
+
+  if (guide === undefined) return <p role="status">Loading skill details…</p>;
+  if (!guide) return <p>Skill text unavailable. Check the file or scan again.</p>;
+  return <>
+    <p>{reveal(guide.description || "No description provided.")}</p>
+    {guide.commands.length > 0 && <>
+      <small>Core commands</small>
+      <dl className="commands">
+        {guide.commands.map(([command, purpose]) => <div key={command}>
+          <dt><code>{reveal(command)}</code></dt>
+          {purpose && <dd>{reveal(purpose)}</dd>}
+        </div>)}
+      </dl>
+    </>}
+  </>;
+}
 
 const states = {
   Verified: "Source verified",
