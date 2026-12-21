@@ -89,6 +89,20 @@
 **Correct approach:** Stop fixture-only checkout discovery at the configured fixture boundary and keep ancestor checks in production.
 **Applies to:** Linked-copy updates
 
+## 2026-12-20 — Inspector keys
+
+**Context:** Switching between skills in the details panel.
+**Mistake:** Two sibling components keyed by the same revision left old loading text and commands visible.
+**Correct approach:** Give each sibling a distinct key prefix and test switching to a skill without commands.
+**Applies to:** Dashboard inspector
+
+## 2026-12-20 — Fixture build lock
+
+**Context:** Rebuilding while the integration suite ran.
+**Mistake:** A process held Taxis.dll open even after the suite finished.
+**Correct approach:** Use a separate build output when another process may be using the debug build.
+**Applies to:** Windows integration tests
+
 ## 2026-12-20 — Reviewed text from local Git
 
 **Context:** Recovering the reviewed version of a pending file from the checkout's HEAD blob.

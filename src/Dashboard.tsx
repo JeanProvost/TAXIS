@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { Action, Coverage, Source, Tracked, Workspace } from "./api";
-import { SkillSource } from "./SkillSource";
+import { SkillGuide, SkillSource } from "./SkillSource";
 import { Sources } from "./Sources";
 import { Projects, SharedRules } from "./Instructions";
 import { Upstream, type UpstreamProps } from "./Upstream";
@@ -46,6 +46,8 @@ function Inspector({ row, core, close, review, busy, namesakes, select, run, pai
     <button className="close" aria-label="Close details" onClick={close}>×</button>
     <small>{coverage.source.agent} · {category}</small>
     <h2>{name}</h2>
+    {category === "Skills" && seen.hash && !coverage.issue &&
+      <SkillGuide key={"guide-" + file.revision} revision={file.revision} session={session} />}
     <h3>{pair ? "Cache replacement" : describe(row)}</h3>
     <p>{coverage.issue ? "Showing the last successful scan. Resolve the source issue and scan again." :
       pair ? "The cache contains a different version at a new path. The active installation is unverified." :
