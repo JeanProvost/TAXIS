@@ -16,7 +16,8 @@ internal sealed record LinkedPreview(Guid? Approval, string Path, SourceLink Lin
     bool Restore, bool Replacement, LinkedFile[] Files, string? Blocked, string[] OutsideReferences);
 internal sealed record LinkedTransaction(Guid Id, string Path, SourceLink Link, string Directory, string Commit, string Tree,
     string Local, string Proposed, LinkedBaseline? PriorBaseline, bool Restore);
-internal sealed record LinkedApproval(Guid Id, LinkedCommand Command, SourceLink Link, LinkedBaseline? Baseline, bool Restore);
+internal sealed record LinkedApproval(Guid Id, LinkedCommand Command, SourceLink Link, LinkedBaseline? Baseline, bool Restore,
+    PatchNotes? Notes);
 
 internal sealed partial class WorkspaceService
 {
@@ -179,7 +180,8 @@ internal sealed partial class WorkspaceService
                     Tree = result.Tree,
                     Local = result.Local,
                     Proposed = result.Proposed
-                }, link, backup is null ? new(result.Proposed, result.ProposedFiles) : backup.PriorBaseline, backup is not null);
+                }, link, backup is null ? new(result.Proposed, result.ProposedFiles) : backup.PriorBaseline, backup is not null,
+                    backup is null ? PatchNotes.FromLinked(file.Seen.Path, files, result.OutsideReferences ?? []) : null);
             }
             return new(linkedApproval?.Id, file.Seen.Path, link, check.Commit ?? "", check.Tree ?? "", backup is not null,
                 replacement, files, blocked, result.OutsideReferences ?? []);
@@ -228,7 +230,7 @@ internal sealed partial class WorkspaceService
             var (files, index) = Locate(current, command.Path);
             files[index] = file with { LinkedBaseline = approval.Baseline, LinkedCheck = null, Compared = null };
             var activity = new Activity(DateTimeOffset.UtcNow, approval.Restore ? "Backup restored and verified" : "Linked skill updated and verified",
-                command.Path, TransactionEvidence(transaction), LinkedBackup: transaction);
+                command.Path, TransactionEvidence(transaction), LinkedBackup: transaction, Notes: approval.Notes);
             current = store.Save(current with { PendingLinked = null, History = [activity, .. current.History] });
             List<FileObservation>? snapshots = current.SaveSnapshots ? [] : null;
             current.Sources[Array.IndexOf(current.Sources, row)] = await ScanSourceAsync(row.Source, row, snapshots, CancellationToken.None);

@@ -82,6 +82,13 @@
 **Correct approach:** Use a fixture-only loopback port and verify that the test session belongs to its disposable home.
 **Applies to:** Windows integration tests
 
+## 2026-12-21 — Git update fixtures
+
+**Context:** Testing patch notes for Git and linked updates.
+**Mistake:** Used a multibyte dash in a character-counted fast-import payload and assumed omitted assets disappeared.
+**Correct approach:** Use ASCII with upstream_fixture.revision or count encoded bytes. Incremental revisions retain paths until explicitly deleted.
+**Applies to:** Upstream fixtures
+
 ## 2026-12-20 — Disposable skill homes inside a checkout
 
 **Context:** Testing linked-copy ownership checks with the TAXIS fixture host.

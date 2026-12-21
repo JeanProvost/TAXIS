@@ -103,7 +103,20 @@ try {
     await expectText("Overview", "h1");
   };
   await reload();
-  if (mode === "history") {
+  if (mode === "notes") {
+    await click("History", "nav button");
+    await click("Patch Notes", ".tabs button");
+    await click("", "section[aria-label='Patch Notes'] > details > summary");
+    await expectText("/verify-report", ".patchNotes");
+    await expectText("Commands to explore", ".patchNotes");
+    await click("Explain with AI", ".patchNotes summary");
+    await expectText("Send excerpts to OpenAI");
+    assert.ok(!requests.some(url => url.endsWith("/notes/explain")));
+    await click("Send excerpts to OpenAI");
+    await expectText("External requests are disabled in fixtures.");
+    await expectText("/verify-report", ".patchNotes");
+    assert.equal(await evaluate("document.documentElement.scrollWidth <= innerWidth"), true);
+  } else if (mode === "history") {
     await click("History", "nav button");
     await expectText("Local changes to review");
     console.log(await evaluate("document.documentElement.outerHTML"));
@@ -247,6 +260,8 @@ try {
     await evaluate("document.querySelector('dialog[open] input[type=checkbox]').click()");
     await click("Update linked skill", "dialog[open] button");
     await expectText("Linked skill updated", ".outcomes");
+    await expectText("beta", ".outcomes .patchNotes");
+    await expectText("Patch notes", ".outcomes .patchNotes");
     await click("History", "nav button");
     await click("Activity", ".tabs button");
     await click("Restore backup");
