@@ -1,7 +1,22 @@
 import type { Coverage, UpstreamReport } from "./api";
 import type { Row } from "./Dashboard";
+import type { ManagedSkill } from "./Upstream";
 
-export type Metric = { label: string; matches: (row: Row) => boolean };
+export type Metric = { label: string; matches: (row: ManagedSkill) => boolean; copies?: boolean };
+
+export const skillName = (row: Row) => row.name.toLowerCase();
+export const skillPath = (row: Row) => row.file.seen.path.replaceAll("\\", "/").toLowerCase();
+
+export function presentSkills(rows: Row[]) {
+  const copies = new Map<string, Row>();
+  for (const row of rows) {
+    if (row.category !== "Skills" || !row.file.seen.hash) continue;
+    const key = skillPath(row);
+    const existing = copies.get(key);
+    if (!existing || (row.coverage.success ?? "") > (existing.coverage.success ?? "")) copies.set(key, row);
+  }
+  return [...copies.values()];
+}
 
 function comparison({ file, coverage }: Row) {
   const result = file.compared;
@@ -23,14 +38,13 @@ const metrics: Metric[] = [
 ];
 
 type Props = {
-  rows: Row[];
+  skills: ManagedSkill[];
   sources: Coverage[];
   report?: UpstreamReport;
   choose: (metric: Metric) => void;
 };
 
-export function SkillCoverage({ rows, sources, report, choose }: Props) {
-  const skills = rows.filter(row => row.category === "Skills" && row.file.seen.hash);
+export function SkillCoverage({ skills, sources, report, choose }: Props) {
   const roots = sources.filter(item => item.source.kind === "Skills" && !item.optionalMissing);
   const incomplete = roots.filter(item => item.issue || item.skippedLinks);
   const incoming = report?.reviews.filter(item => item.repository?.behind) ?? [];

@@ -1,9 +1,11 @@
-import { useState } from "react";
-import type { ScanResult, Workspace } from "./api";
+import type { Approval, ScanResult, Workspace } from "./api";
+import { LinkedReview } from "./LinkedReview";
 
 type Entry = Workspace["history"][number];
 type Check = Entry & { scan: ScanResult };
-const titles = { Inventory: "Local inventory", Registration: "Source registration", Comparison: "Skill comparison", Upstream: "Upstream check" };
+export const scanTitles = { Inventory: "Local inventory", Registration: "Source registration", Comparison: "Skill comparison", Upstream: "Upstream check" };
+const views = ["Local changes", "Scans", "Activity"] as const;
+export type HistoryView = typeof views[number];
 
 function totals(checks: Check[]) {
   const counts = { skills: 0, flags: 0, gaps: 0, files: 0, classified: 0, verified: 0, candidate: 0, unknown: 0,
@@ -45,7 +47,7 @@ function scans(history: Entry[]) {
       return count[key] + " (" + (change > 0 ? "+" : "") + change + ")";
     }
     return <details className="tracked" key={id}>
-      <summary><b>{titles[kind]}</b> · {new Date(first.time).toLocaleString()} · {checks.length} checks
+      <summary><b>{scanTitles[kind]}</b> · {new Date(first.time).toLocaleString()} · {checks.length} checks
         <span className={incomplete ? "warning" : ""}> · {count.Complete} complete · {count.Partial} partial · {count.Failed} failed · {count.Skipped} skipped</span>
       </summary>
       {previous && <p>Changes in parentheses compare complete scans with the same scope.</p>}
@@ -67,21 +69,19 @@ function scans(history: Entry[]) {
   }).reverse();
 }
 
-export function History({ history, session, busy, apply }: Pick<Workspace, "history"> & {
+export function History({ history, session, busy, apply, view, onView }: Pick<Workspace, "history"> & {
   session: string; busy: boolean; apply: (approval: Approval) => void;
+  view: HistoryView; onView: (view: HistoryView) => void;
 }) {
-  const [view, setView] = useState("Scans");
-  return <section>
-    <div className="tabs">{["Scans", "Activity"].map(name =>
-      <button key={name} aria-pressed={view === name} onClick={() => setView(name)}>{name}</button>)}</div>
-    {view === "Scans" ? <>
+  return <>
+    <div className="tabs" role="group" aria-label="History views">{views.map(name =>
+      <button key={name} aria-pressed={view === name} onClick={() => onView(name)}>{name}</button>)}</div>
+    {view !== "Local changes" && <section aria-label={view}>{view === "Scans" ? <>
       <p>Historical results only. Fetch again to review current upstream evidence.</p>
       {history.some(entry => entry.scan) ? scans(history) : <p>No scan summaries yet. Earlier records are in Activity.</p>}
     </> : history.length ? history.map((entry, index) => <div className="tracked" key={index}>
       <b>{entry.action}</b> · {new Date(entry.time).toLocaleString()}<code>{entry.path}</code>{entry.hash && <code>{entry.hash}</code>}
       {entry.linkedBackup && <LinkedReview target={{ backup: entry.linkedBackup.id }} {...{ session, busy, apply }} />}
-    </div>) : <p>No activity yet.</p>}
-  </section>;
+    </div>) : <p>No activity yet.</p>}</section>}
+  </>;
 }
-import { LinkedReview } from "./LinkedReview";
-import type { Approval } from "./api";

@@ -1,10 +1,12 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { labels, type Action, type Approval, type Coverage, type Review, type UpstreamReport } from "./api";
 import { ApprovalDialog } from "./ApprovalDialog";
 import { EvidenceGroups, Impact } from "./Evidence";
 import { ReviewFiles, type Position, type Viewed } from "./ReviewFiles";
 import { LinkedReview } from "./LinkedReview";
 import { SkillSource } from "./SkillSource";
+import { skillPath } from "./Coverage";
+import type { Row } from "./Dashboard";
 import "./upstream.css";
 
 export type UpstreamProps = {
@@ -14,10 +16,56 @@ export type UpstreamProps = {
   upstream: (selected: Review[]) => void;
   scope?: UpstreamReport;
   report?: UpstreamReport;
+  upstreamFailure?: string;
   controller?: AbortController;
 };
 
 type Repository = NonNullable<Review["repository"]>;
+
+export type UpstreamView = "Repositories" | "Linked" | "Unlinked";
+
+const copyGroups = ["Linked", "Unlinked", "Plugin-managed and bundled", "Local-only", "Excluded", "Unresolved"] as const;
+const pathKey = (path: string) => path.replaceAll("\\", "/").toLowerCase();
+export const repositories = (report?: UpstreamReport) => report?.reviews.filter(item => item.repository ||
+  item.state === "Failed") ?? [];
+export const hasIncoming = (item: Review) => item.state !== "Failed" && (item.repository?.behind ?? 0) > 0;
+
+export type ManagedSkill = Row & {
+  management: typeof copyGroups[number] | "Git-managed";
+  reason?: string;
+};
+
+export function managedSkills(skills: Row[], scope?: UpstreamReport): ManagedSkill[] {
+  const covered = new Set(repositories(scope).flatMap(item => item.repository?.skills.map(skill => pathKey(skill.path)) ?? []));
+  return skills.map(row => {
+    const { file, coverage } = row;
+    const owner = file.installation?.kind;
+    const agent = coverage.source.agent;
+    if (covered.has(skillPath(row).replace(/\/[^/]+$/, "")) || owner === "Git managed" || owner === "Marketplace source")
+      return { ...row, management: "Git-managed" };
+    const protectedSkill = owner === "Bundled" || owner?.toLowerCase().includes("cache") ||
+      owner === "Marketplace managed" || agent === "Codex cache" || agent === "Claude plugins";
+    const excluded = !!coverage.issue || owner === "Project repository";
+    const management = protectedSkill ? "Plugin-managed and bundled" : excluded ? "Excluded" :
+      file.link ? "Linked" : file.localOnly ? "Local-only" : !owner || file.origin?.state === "Failed" ? "Unresolved" : "Unlinked";
+    const reason = protectedSkill ? `Update through ${agent}${file.installation?.plugin ? " · " + file.installation.plugin : ""}.` :
+      excluded ? coverage.issue ?? "Update through the project checkout." :
+      management === "Unresolved" ? "Scan locally to classify this copy." :
+      file.origin?.method === "Skill lock" ? "The skill installer owns the lock record. Source comparison is available." :
+      coverage.skippedLinks > 0 ? "Source scan is incomplete. Resolve skipped paths before checking this copy." : undefined;
+    return { ...row, management, reason };
+  });
+}
+
+export function linkedStatus({ file, coverage, reason }: ManagedSkill) {
+  const check = file.linkedCheck;
+  if (check?.issue) return "Failed";
+  if (!check?.success) return reason ? "Blocked" : "Unchecked";
+  if (reason || (coverage.success && Date.parse(coverage.success) > Date.parse(check.success))) return "Outdated";
+  if (check.status === "Update available") return check.blocked ? "Blocked update" : "Update available";
+  if (check.status === "Local changes" || (check.blocked && check.status === "Differences found")) return "Blocked";
+  return check.status === "Matches upstream" ? "Current" : "Unconfirmed";
+}
 
 function numbered(lines: string[]) {
   let next: number | undefined;
@@ -128,46 +176,28 @@ function Details({ item, apply, busy, session }: Pick<UpstreamProps, "apply" | "
   </article>;
 }
 
-export function Upstream({ busy, upstream, scope, report, apply, session, checkoutPath, sources, run }: UpstreamProps & {
-  checkoutPath?: string; sources: Coverage[]; run: (action: Action) => void;
+export function Upstream({ busy, upstream, scope, report, upstreamFailure, apply, session, checkoutPath, sources, skills, view, run }: UpstreamProps & {
+  checkoutPath?: string; sources: Coverage[]; skills: ManagedSkill[]; view?: UpstreamView; run: (action: Action) => void;
 }) {
   const initialPaths = checkoutPath ? [checkoutPath.toLowerCase()] : [];
   const [paths, setPaths] = useState(initialPaths);
   const choices = scope?.reviews.filter(item => item.repository) ?? [];
   const selected = choices.filter(item => item.state === "Ready" && paths.includes(item.path.toLowerCase()));
-  const results = report?.reviews.filter(item => item.repository) ?? [];
+  const results = repositories(report);
+  if (view === "Repositories") results.sort((first, second) => Number(hasIncoming(second)) - Number(hasIncoming(first)));
   const [linkedPaths, setLinkedPaths] = useState<string[]>([]);
-  const covered = new Set(choices.flatMap(item => item.repository?.skills.map(skill => skill.path.toLowerCase()) ?? []));
-  const groups = new Map(["Linked", "Unlinked", "Plugin-managed and bundled", "Local-only", "Excluded"].map(name =>
-    [name, [] as { coverage: Coverage; file: Coverage["files"][number]; name: string; reason?: string }[]]));
-  const observed = new Set<string>();
-  for (const coverage of sources.filter(source => source.source.kind === "Skills")) {
-    for (const file of coverage.files) {
-      const directory = file.seen.path.replace(/[\\/][^\\/]+$/, "");
-      const key = directory.toLowerCase();
-      if (!file.seen.hash || observed.has(key) || covered.has(key)) continue;
-      observed.add(key);
-      const owner = file.installation?.kind;
-      if (!scope && (owner === "Git managed" || owner === "Marketplace source")) continue;
-      const protectedSkill = owner === "Bundled" || owner?.toLowerCase().includes("cache") ||
-        owner === "Marketplace managed" || coverage.source.agent === "Codex cache" ||
-        (coverage.source.agent === "Claude plugins" && owner !== "Marketplace source");
-      const excluded = !!coverage.issue || owner === "Project repository" || owner === "Git managed" || owner === "Marketplace source";
-      const group = protectedSkill ? "Plugin-managed and bundled" : excluded ? "Excluded" :
-        file.link ? "Linked" : file.localOnly ? "Local-only" : "Unlinked";
-      const reason = protectedSkill ? `Update through ${coverage.source.agent}${file.installation?.plugin ? " · " + file.installation.plugin : ""}.` :
-        excluded ? coverage.issue ?? (owner === "Project repository" ? "Update through the project checkout." : "Checkout unavailable in discovery.") :
-        file.origin?.method === "Skill lock" ? "The skill installer owns the lock record. Source comparison is available." :
-        coverage.skippedLinks > 0 ? "Source scan is incomplete. Resolve skipped paths before checking this copy." : undefined;
-      groups.get(group)?.push({ coverage, file, name: directory.split(/[\\/]/).at(-1) ?? directory, reason });
-    }
-  }
-  const linkedSelection = groups.get("Linked")?.filter(row => !row.reason && linkedPaths.includes(row.file.seen.path)) ?? [];
+  const destination = useRef<HTMLElement>(null);
+  useEffect(() => { destination.current?.focus(); }, [view]);
+  const linked = skills.filter(row => row.management === "Linked");
+  const linkedSelection = linked.filter(row => !row.reason && linkedPaths.includes(row.file.seen.path));
   return <div className="upstream">
     <p>Checking for updates contacts the selected sources. Installed files stay in place until you approve a review.</p>
-    {checkoutPath && <p>Checkout from Review <code>{checkoutPath}</code></p>}
+    {checkoutPath && <p>Selected checkout <code>{checkoutPath}</code></p>}
+    {upstreamFailure && <p className="warning">{upstreamFailure}{report && " Showing last known results."}</p>}
     <div className="coverage">
-      <b>Git-managed{scope && ` · ${choices.length} repositories`}</b>
+      <b ref={view === "Repositories" ? destination : undefined} tabIndex={view === "Repositories" ? -1 : undefined}>
+        Git-managed{scope && ` · ${choices.length} repositories`}
+      </b>
       <button className="link" disabled={busy} onClick={() => { setPaths(initialPaths); upstream([]); }}>
         {scope ? "Refresh scope" : "Find repositories"}　›
       </button>
@@ -194,7 +224,7 @@ export function Upstream({ busy, upstream, scope, report, apply, session, checko
       <div>
         <small>Last check{report && " / " + new Date(report.time).toLocaleString()}</small>
         {!report && <p>Fetch selected repositories to see incoming commits, flags and file excerpts here. No updates will be applied.</p>}
-        {report && <p>{results.length} checked · {results.filter(item => item.state === "Failed").length} failed · {results.filter(item => item.repository?.behind).length} with updates</p>}
+        {report && <p>{results.length} checked · {results.filter(item => item.state === "Failed").length} failed · {results.filter(hasIncoming).length} with updates</p>}
         {report?.errors.map((error, index) => <p className="warning" key={index}>{error}</p>)}
         {results.map((item, index) => <details className="checkout" key={report?.time + item.path}
           open={checkoutPath ? item.path.toLowerCase() === checkoutPath.toLowerCase() : index === 0}>
@@ -211,8 +241,14 @@ export function Upstream({ busy, upstream, scope, report, apply, session, checko
         {sources.filter(row => row.source.kind === "Skills" && (row.issue || row.skippedLinks > 0)).map(row =>
           <p key={row.source.path}>{row.source.agent} · {row.issue ?? `${row.skippedLinks} linked paths skipped`}</p>)}
       </details>}
-    {[...groups].map(([group, rows]) => <details className="checkout" key={group} open={group === "Linked" || undefined}>
-      <summary><b>{group}</b> · {rows.length} skills</summary>
+    {copyGroups.map(group => {
+      const rows = skills.filter(row => row.management === group);
+      if (group === "Linked" && view === group) {
+        const order = ["Update available", "Blocked update", "Blocked", "Failed", "Outdated", "Unconfirmed", "Unchecked", "Current"];
+        rows.sort((first, second) => order.indexOf(linkedStatus(first)) - order.indexOf(linkedStatus(second)));
+      }
+      return <details className="checkout" key={group} open={view === group || (!view && group === "Linked")}>
+      <summary ref={view === group ? destination : undefined}><b>{group}</b> · {rows.length} skills</summary>
       {!rows.length && <p>No skills in this group.</p>}
       {group === "Linked" && rows.length > 0 && <button className="primary" disabled={busy || !linkedSelection.length}
         onClick={() => run({ path: "linked/check", paths: linkedSelection.map(row => row.file.seen.path) })}>
@@ -221,12 +257,14 @@ export function Upstream({ busy, upstream, scope, report, apply, session, checko
       {rows.map(row => {
         const { file, coverage, reason } = row;
         const check = file.linkedCheck;
+        const status = group === "Linked" ? linkedStatus(row) : undefined;
         return <article key={file.seen.path}>
           <label className="choice">
             {group === "Linked" && <input type="checkbox" disabled={busy || !!reason}
               checked={linkedPaths.includes(file.seen.path)} onChange={event => setLinkedPaths(event.target.checked
                 ? [...linkedPaths, file.seen.path] : linkedPaths.filter(path => path !== file.seen.path))} />}
-            <span><b>{row.name}</b> · {coverage.source.agent}{check?.status && ` · ${check.status}`}</span>
+            <span><b>{row.name}</b> · {coverage.source.agent}{status && ` · ${status}`}
+              {check?.status && (status === "Outdated" || status === "Failed") && ` · Last known: ${check.status}`}</span>
           </label>
           {reason && <p>{reason}</p>}
           {check?.success && <p>{new Date(check.success).toLocaleString()} · {check.changed} changed files</p>}
@@ -240,6 +278,7 @@ export function Upstream({ busy, upstream, scope, report, apply, session, checko
           </details>
         </article>;
       })}
-    </details>)}
+    </details>;
+    })}
   </div>;
 }
